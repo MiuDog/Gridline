@@ -1,0 +1,240 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* ==========================================================================
+   Gridline Scoped Design Tokens & Host Theme Bridge
+   Zero global preflight pollution — strictly scoped inside .gl-root
+   ========================================================================== */
+
+.gl-root {
+	/* Obsidian host bridge with Notion/Linear-grade light fallback */
+	--gl-bg: var(--background-primary, #ffffff);
+	--gl-surface: var(--background-secondary, #f7f7f5);
+	--gl-surface-elevated: var(--background-primary-alt, #ffffff);
+	--gl-surface-hover: var(--background-modifier-hover, #efefec);
+	--gl-surface-active: var(--background-modifier-active-hover, #e7e7e3);
+	--gl-border: var(--background-modifier-border, #e6e6e3);
+	--gl-border-strong: var(--background-modifier-border-hover, #d3d3ce);
+	--gl-text: var(--text-normal, #2f2e2b);
+	--gl-text-muted: var(--text-muted, #73726e);
+	--gl-text-faint: var(--text-faint, #9e9d99);
+	--gl-accent: var(--interactive-accent, #2383e2);
+	--gl-accent-hover: var(--interactive-accent-hover, #1a6ec4);
+	--gl-accent-soft: color-mix(in srgb, var(--gl-accent) 12%, transparent);
+	--gl-shadow-sm: 0 1px 2px rgba(15, 15, 15, 0.06);
+	--gl-shadow-md: 0 6px 20px rgba(15, 15, 15, 0.12), 0 0 0 1px var(--gl-border);
+	--gl-shadow-drawer: -8px 0 28px rgba(15, 15, 15, 0.12);
+	--gl-radius-sm: var(--radius-s, 5px);
+	--gl-radius-md: var(--radius-m, 8px);
+	--gl-font-sans: var(--font-interface, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif);
+	--gl-font-mono: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+
+	/* Semantic palette — Light */
+	--gl-tag-gray-bg: rgba(120, 119, 116, 0.12);
+	--gl-tag-gray-fg: #5c5b57;
+	--gl-tag-brown-bg: rgba(159, 107, 83, 0.14);
+	--gl-tag-brown-fg: #7b4e38;
+	--gl-tag-orange-bg: rgba(217, 115, 13, 0.14);
+	--gl-tag-orange-fg: #a85408;
+	--gl-tag-yellow-bg: rgba(203, 145, 47, 0.16);
+	--gl-tag-yellow-fg: #906314;
+	--gl-tag-green-bg: rgba(68, 131, 97, 0.14);
+	--gl-tag-green-fg: #2b6747;
+	--gl-tag-blue-bg: rgba(51, 126, 169, 0.14);
+	--gl-tag-blue-fg: #22608a;
+	--gl-tag-purple-bg: rgba(144, 101, 176, 0.14);
+	--gl-tag-purple-fg: #6b4588;
+	--gl-tag-pink-bg: rgba(193, 76, 138, 0.14);
+	--gl-tag-pink-fg: #9a3069;
+	--gl-tag-red-bg: rgba(212, 76, 71, 0.14);
+	--gl-tag-red-fg: #a9322e;
+
+	font-family: var(--gl-font-sans);
+	font-size: 13.5px;
+	line-height: 1.45;
+	color: var(--gl-text);
+	background-color: var(--gl-bg);
+	box-sizing: border-box;
+	-webkit-font-smoothing: antialiased;
+}
+
+/* Dark theme tokens (triggered by Obsidian body.theme-dark or standalone .gl-theme-dark) */
+body.theme-dark .gl-root,
+.gl-root.gl-theme-dark {
+	--gl-bg: var(--background-primary, #191919);
+	--gl-surface: var(--background-secondary, #202020);
+	--gl-surface-elevated: var(--background-primary-alt, #252525);
+	--gl-surface-hover: var(--background-modifier-hover, #2b2b2b);
+	--gl-surface-active: var(--background-modifier-active-hover, #333333);
+	--gl-border: var(--background-modifier-border, #2f2f2f);
+	--gl-border-strong: var(--background-modifier-border-hover, #424242);
+	--gl-text: var(--text-normal, #ebebea);
+	--gl-text-muted: var(--text-muted, #9b9a97);
+	--gl-text-faint: var(--text-faint, #6d6c69);
+	--gl-accent: var(--interactive-accent, #529cca);
+	--gl-accent-hover: var(--interactive-accent-hover, #68add8);
+	--gl-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+	--gl-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--gl-border);
+	--gl-shadow-drawer: -10px 0 32px rgba(0, 0, 0, 0.5);
+
+	--gl-tag-gray-bg: rgba(155, 154, 151, 0.18);
+	--gl-tag-gray-fg: #c9c8c5;
+	--gl-tag-brown-bg: rgba(186, 133, 111, 0.2);
+	--gl-tag-brown-fg: #deb09d;
+	--gl-tag-orange-bg: rgba(217, 133, 56, 0.2);
+	--gl-tag-orange-fg: #f0ab6a;
+	--gl-tag-yellow-bg: rgba(203, 148, 51, 0.22);
+	--gl-tag-yellow-fg: #f0c975;
+	--gl-tag-green-bg: rgba(77, 154, 112, 0.2);
+	--gl-tag-green-fg: #7fd0a3;
+	--gl-tag-blue-bg: rgba(82, 156, 202, 0.2);
+	--gl-tag-blue-fg: #82c4ec;
+	--gl-tag-purple-bg: rgba(154, 109, 215, 0.22);
+	--gl-tag-purple-fg: #c5a3f3;
+	--gl-tag-pink-bg: rgba(209, 87, 150, 0.2);
+	--gl-tag-pink-fg: #ee93c0;
+	--gl-tag-red-bg: rgba(223, 84, 82, 0.22);
+	--gl-tag-red-fg: #f59391;
+}
+
+@layer base {
+	.gl-root *,
+	.gl-root *::before,
+	.gl-root *::after {
+		box-sizing: border-box;
+	}
+
+	.gl-root button,
+	.gl-root input,
+	.gl-root select,
+	.gl-root textarea {
+		font-family: inherit;
+		font-size: inherit;
+		color: inherit;
+	}
+
+	.gl-root button {
+		background: transparent;
+		border: none;
+		cursor: pointer;
+		padding: 0;
+		box-shadow: none;
+	}
+
+	.gl-root button:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+}
+
+.gl-portal-root {
+	position: fixed;
+	inset: 0;
+	pointer-events: none;
+	z-index: 60;
+	background: transparent !important;
+}
+
+.gl-portal-root > * {
+	pointer-events: auto;
+}
+
+/* Custom hairline scrollbars inside Gridline */
+.gl-root ::-webkit-scrollbar {
+	width: 7px;
+	height: 7px;
+}
+
+.gl-root ::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+.gl-root ::-webkit-scrollbar-thumb {
+	background: var(--gl-border-strong);
+	border-radius: 999px;
+}
+
+.gl-root ::-webkit-scrollbar-thumb:hover {
+	background: var(--gl-text-faint);
+}
+
+/* Popover panel surface */
+.gl-popover {
+	background: var(--gl-surface-elevated);
+	border: 1px solid var(--gl-border);
+	border-radius: var(--gl-radius-md);
+	box-shadow: var(--gl-shadow-md);
+	color: var(--gl-text);
+	z-index: 70;
+	outline: none;
+}
+
+/* Semantic badges */
+.gl-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 7px;
+	border-radius: 4px;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.45;
+	max-width: 100%;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.gl-badge-gray { background: var(--gl-tag-gray-bg); color: var(--gl-tag-gray-fg); }
+.gl-badge-brown { background: var(--gl-tag-brown-bg); color: var(--gl-tag-brown-fg); }
+.gl-badge-orange { background: var(--gl-tag-orange-bg); color: var(--gl-tag-orange-fg); }
+.gl-badge-yellow { background: var(--gl-tag-yellow-bg); color: var(--gl-tag-yellow-fg); }
+.gl-badge-green { background: var(--gl-tag-green-bg); color: var(--gl-tag-green-fg); }
+.gl-badge-blue { background: var(--gl-tag-blue-bg); color: var(--gl-tag-blue-fg); }
+.gl-badge-purple { background: var(--gl-tag-purple-bg); color: var(--gl-tag-purple-fg); }
+.gl-badge-pink { background: var(--gl-tag-pink-bg); color: var(--gl-tag-pink-fg); }
+.gl-badge-red { background: var(--gl-tag-red-bg); color: var(--gl-tag-red-fg); }
+
+/* Table structural polish */
+.gl-table-cell-focus {
+	box-shadow: inset 0 0 0 2px var(--gl-accent);
+	border-radius: 2px;
+}
+
+.gl-sticky-col {
+	position: sticky;
+	left: 0;
+	z-index: 2;
+	background: var(--gl-bg);
+}
+
+.gl-sticky-col-header {
+	position: sticky;
+	left: 0;
+	z-index: 4;
+	background: var(--gl-surface);
+}
+
+/* Matrix drop target feedback */
+.gl-quadrant-drop-active {
+	outline: 2px dashed var(--gl-accent);
+	outline-offset: -3px;
+	background-color: var(--gl-accent-soft) !important;
+}
+
+.gl-card-dragging {
+	opacity: 0.45;
+	transform: scale(0.98);
+}
+
+/* Touch targets on Obsidian mobile */
+body.is-mobile .gl-root .gl-touch-target {
+	min-height: 44px;
+}
+
+/* Obsidian ItemView container full-bleed helper */
+.workspace-leaf-content[data-type="gridline-workbench"] .view-content {
+	padding: 0;
+	overflow: hidden;
+}

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.qa/
+main.js
+styles.css
+*.js.map
+.DS_Store
+Thumbs.db
