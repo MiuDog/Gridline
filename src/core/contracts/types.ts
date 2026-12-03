@@ -184,7 +184,7 @@ export type AggregationType =
 	| 'max'
 	| 'percent_checked';
 
-export type ViewType = 'table' | 'matrix' | 'calendar';
+export type ViewType = 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board';
 
 export interface BaseViewConfig {
 	id: string;
@@ -294,7 +294,32 @@ export interface CalendarViewConfig extends BaseViewConfig {
 	externalCalendars?: ExternalCalendarSource[];
 }
 
-export type ViewConfig = TableViewConfig | MatrixViewConfig | CalendarViewConfig;
+export interface TodayViewConfig extends BaseViewConfig {
+	type: 'today';
+	datePropertyId: string;
+	includeOverdue: boolean;
+}
+
+export interface TimelineViewConfig extends BaseViewConfig {
+	type: 'timeline';
+	startPropertyId: string;
+	endPropertyId: string;
+	scale: 'day' | 'week';
+}
+
+export interface BoardViewConfig extends BaseViewConfig {
+	type: 'board';
+	groupByPropertyId: string;
+	cardProperties: string[];
+}
+
+export type ViewConfig =
+	| TableViewConfig
+	| MatrixViewConfig
+	| CalendarViewConfig
+	| TodayViewConfig
+	| TimelineViewConfig
+	| BoardViewConfig;
 
 export interface InlineItemData {
 	id?: string;

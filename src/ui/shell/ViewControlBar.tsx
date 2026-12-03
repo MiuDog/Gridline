@@ -6,8 +6,11 @@ import {
 	ArrowUp,
 	ArrowUpDown,
 	Calendar as CalendarIcon,
+	CheckSquare,
 	Columns3,
 	Filter,
+	GanttChart,
+	Kanban,
 	Layers,
 	LayoutGrid,
 	MoreHorizontal,
@@ -105,6 +108,9 @@ function getOperators(schema: PropertySchema | undefined) {
 function getViewIcon(view: ViewConfig) {
 	if (view.type === 'table') return <Table2 className="h-3.5 w-3.5" />;
 	if (view.type === 'calendar') return <CalendarIcon className="h-3.5 w-3.5" />;
+	if (view.type === 'today') return <CheckSquare className="h-3.5 w-3.5" />;
+	if (view.type === 'timeline') return <GanttChart className="h-3.5 w-3.5" />;
+	if (view.type === 'board') return <Kanban className="h-3.5 w-3.5" />;
 	return <LayoutGrid className="h-3.5 w-3.5" />;
 }
 

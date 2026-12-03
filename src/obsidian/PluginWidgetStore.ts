@@ -1,7 +1,10 @@
 import { normalizePath, type App } from 'obsidian';
 import {
+	createDefaultBoardView,
 	createDefaultCalendarView,
 	createDefaultTableView,
+	createDefaultTimelineView,
+	createDefaultTodayView,
 	createDefaultWorkspaceConfig,
 	createEisenhowerMatrixView,
 	createImpactEffortMatrixView,
@@ -53,26 +56,33 @@ export class PluginWidgetStore {
 		}
 	}
 
-	createNewWidgetId(kind: 'table' | 'matrix' | 'calendar'): string {
+	createNewWidgetId(kind: 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board'): string {
 		const rand = Math.random().toString(36).slice(2, 8);
 		return `${kind}-${rand}`;
 	}
 
 	async createWidget(
-		kind: 'table' | 'eisenhower' | 'impact-effort' | 'calendar',
+		kind: 'table' | 'eisenhower' | 'impact-effort' | 'calendar' | 'today' | 'timeline' | 'board',
 	): Promise<StoredWidgetDocument> {
-		const idPrefix = kind === 'table' ? 'table' : kind === 'calendar' ? 'cal' : 'matrix';
-		const id = this.createNewWidgetId(idPrefix === 'cal' ? 'calendar' : idPrefix);
+		const idKind =
+			kind === 'eisenhower' || kind === 'impact-effort' ? 'matrix' : kind;
+		const id = this.createNewWidgetId(idKind);
 		const schema = getDefaultProductivitySchema();
 
 		const view =
 			kind === 'calendar'
 				? createDefaultCalendarView('view-calendar', 'Calendar')
-				: kind === 'eisenhower'
-					? createEisenhowerMatrixView('view-matrix', 'Priority Plane')
-					: kind === 'impact-effort'
-						? createImpactEffortMatrixView('view-matrix', 'Impact × Effort')
-						: createDefaultTableView('view-table', 'Table', schema);
+				: kind === 'today'
+					? createDefaultTodayView('view-today', "Today's TODOs")
+					: kind === 'timeline'
+						? createDefaultTimelineView('view-timeline', 'Gantt Timeline')
+						: kind === 'board'
+							? createDefaultBoardView('view-board', 'Project Board')
+							: kind === 'eisenhower'
+								? createEisenhowerMatrixView('view-matrix', 'Priority Plane')
+								: kind === 'impact-effort'
+									? createImpactEffortMatrixView('view-matrix', 'Impact × Effort')
+									: createDefaultTableView('view-table', 'Table', schema);
 
 		const base = createDefaultWorkspaceConfig(id, view.name);
 		const config: WorkspaceConfig = {

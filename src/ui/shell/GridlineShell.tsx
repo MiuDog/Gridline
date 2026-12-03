@@ -6,12 +6,15 @@ import {
 	buildMergedSchema,
 	createSchemaMap,
 	executeQueryPipeline,
+	type BoardViewConfig,
 	type CalendarViewConfig,
 	type DataSourceAdapter,
 	type MatrixViewConfig,
 	type NotePreviewBridge,
 	type SelectOption,
 	type TableViewConfig,
+	type TimelineViewConfig,
+	type TodayViewConfig,
 	type ToolbarMode,
 } from '@core/index';
 import type { ExternalCalendarFetcher } from '@adapters/ExternalCalendarService';
@@ -20,6 +23,9 @@ import { ViewControlBar } from './ViewControlBar';
 import { TableView } from '@ui/views/table/TableView';
 import { MatrixView } from '@ui/views/matrix/MatrixView';
 import { CalendarView } from '@ui/views/calendar/CalendarView';
+import { TodayTodoView } from '@ui/views/today/TodayTodoView';
+import { TimelineView } from '@ui/views/timeline/TimelineView';
+import { BoardView } from '@ui/views/board/BoardView';
 import { SidePeekDrawer } from '@ui/sidepeek/SidePeekDrawer';
 import { getGridlinePortalContainer } from '@ui/components/portal';
 
@@ -240,6 +246,71 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 						)
 					}
 					onAddSelectOption={handleAddSelectOption}
+					onAddColumn={state.addCustomProperty}
+					onUpdateSchema={state.updateSchema}
+					onDeleteColumn={state.deleteCustomProperty}
+				/>
+			) : activeView.type === 'today' ? (
+				<TodayTodoView
+					records={queryResult.records}
+					referenceableNodes={referenceableNodes}
+					schemas={mergedSchema}
+					view={activeView as TodayViewConfig}
+					previewBridge={previewBridge}
+					onOpenSidePeek={state.openSidePeek}
+					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
+					onDeleteRecords={(ids) => void state.deleteRecords(ids)}
+					onCreateRecord={(props, title) =>
+						void state.createNewRecord({ properties: props, title, openPeek: false })
+					}
+					onReferenceExisting={
+						adapter.referenceNodeInWidget
+							? (nodeId, props) => void state.referenceExistingRecord(nodeId, props)
+							: undefined
+					}
+					onUpdateView={(updater) =>
+						state.updateViewConfig(activeView.id, (v) =>
+							v.type === 'today' ? updater(v) : v,
+						)
+					}
+				/>
+			) : activeView.type === 'timeline' ? (
+				<TimelineView
+					records={queryResult.records}
+					schemas={mergedSchema}
+					view={activeView as TimelineViewConfig}
+					previewBridge={previewBridge}
+					onOpenSidePeek={state.openSidePeek}
+					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
+					onDeleteRecords={(ids) => void state.deleteRecords(ids)}
+					onCreateRecord={(props, title) =>
+						void state.createNewRecord({ properties: props, title, openPeek: false })
+					}
+					onUpdateView={(updater) =>
+						state.updateViewConfig(activeView.id, (v) =>
+							v.type === 'timeline' ? updater(v) : v,
+						)
+					}
+				/>
+			) : activeView.type === 'board' ? (
+				<BoardView
+					records={queryResult.records}
+					referenceableNodes={referenceableNodes}
+					schemas={mergedSchema}
+					view={activeView as BoardViewConfig}
+					previewBridge={previewBridge}
+					onOpenSidePeek={state.openSidePeek}
+					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
+					onDeleteRecords={(ids) => void state.deleteRecords(ids)}
+					onCreateRecord={(props, title) =>
+						void state.createNewRecord({ properties: props, title, openPeek: false })
+					}
+					onReferenceExisting={
+						adapter.referenceNodeInWidget
+							? (nodeId, props) => void state.referenceExistingRecord(nodeId, props)
+							: undefined
+					}
+					onUpdateSchema={state.updateSchema}
 				/>
 			) : activeView.type === 'calendar' ? (
 				<CalendarView

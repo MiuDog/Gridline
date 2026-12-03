@@ -1,5 +1,6 @@
 import yaml from 'js-yaml';
 import type {
+	BoardViewConfig,
 	CalendarViewConfig,
 	DataSourceScope,
 	FilterGroup,
@@ -13,6 +14,8 @@ import type {
 	TableColumnConfig,
 	TableGroupConfig,
 	TableViewConfig,
+	TimelineViewConfig,
+	TodayViewConfig,
 	ViewConfig,
 	WorkspaceConfig,
 } from '../contracts/types';
@@ -119,6 +122,55 @@ export function createDefaultCalendarView(
 		datePropertyId: 'due',
 		endDatePropertyId: 'start',
 		weekStartsOn: 1,
+	};
+}
+
+export function createDefaultTodayView(
+	id = 'view-today',
+	name = "Today's TODOs",
+): TodayViewConfig {
+	return {
+		id,
+		name,
+		type: 'today',
+		icon: 'check-square',
+		sorts: [{ propertyId: 'priority', direction: 'asc', nulls: 'last' }],
+		visibleProperties: ['status', 'priority', 'due'],
+		datePropertyId: 'due',
+		includeOverdue: true,
+	};
+}
+
+export function createDefaultTimelineView(
+	id = 'view-timeline',
+	name = 'Gantt Timeline',
+): TimelineViewConfig {
+	return {
+		id,
+		name,
+		type: 'timeline',
+		icon: 'gantt-chart',
+		sorts: [{ propertyId: 'start', direction: 'asc', nulls: 'last' }],
+		visibleProperties: ['status', 'start', 'due'],
+		startPropertyId: 'start',
+		endPropertyId: 'due',
+		scale: 'day',
+	};
+}
+
+export function createDefaultBoardView(
+	id = 'view-board',
+	name = 'Project Board',
+): BoardViewConfig {
+	return {
+		id,
+		name,
+		type: 'board',
+		icon: 'kanban',
+		sorts: [{ propertyId: 'priority', direction: 'asc', nulls: 'last' }],
+		visibleProperties: ['priority', 'due'],
+		groupByPropertyId: 'status',
+		cardProperties: ['priority', 'due', 'tags'],
 	};
 }
 
@@ -270,7 +322,7 @@ export function createDefaultWorkspaceConfig(
 }
 
 interface RawInlineBlockYaml {
-	type?: 'table' | 'matrix' | 'calendar';
+	type?: 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board';
 	mode?: 'inline' | 'vault';
 	preset?: 'eisenhower' | 'impact-effort';
 	title?: string;
@@ -378,7 +430,31 @@ export function parseGridlineCodeBlock(
 	}
 
 	let primaryView: ViewConfig;
-	if (raw.type === 'calendar') {
+	if (raw.type === 'today') {
+		const base = createDefaultTodayView('view-today', raw.title ?? "Today's TODOs");
+		primaryView = {
+			...base,
+			name: raw.title ?? base.name,
+			filter: raw.filter ?? base.filter,
+			sorts: Array.isArray(raw.sorts) ? raw.sorts : base.sorts,
+		};
+	} else if (raw.type === 'timeline') {
+		const base = createDefaultTimelineView('view-timeline', raw.title ?? 'Gantt Timeline');
+		primaryView = {
+			...base,
+			name: raw.title ?? base.name,
+			filter: raw.filter ?? base.filter,
+			sorts: Array.isArray(raw.sorts) ? raw.sorts : base.sorts,
+		};
+	} else if (raw.type === 'board') {
+		const base = createDefaultBoardView('view-board', raw.title ?? 'Project Board');
+		primaryView = {
+			...base,
+			name: raw.title ?? base.name,
+			filter: raw.filter ?? base.filter,
+			sorts: Array.isArray(raw.sorts) ? raw.sorts : base.sorts,
+		};
+	} else if (raw.type === 'calendar') {
 		const base = createDefaultCalendarView('view-calendar', raw.title ?? 'Calendar');
 		primaryView = {
 			...base,
@@ -467,6 +543,16 @@ export function serializeGridlineCodeBlock(
 		} else if (view.type === 'calendar') {
 			out.datePropertyId = view.datePropertyId;
 			out.weekStartsOn = view.weekStartsOn;
+		} else if (view.type === 'today') {
+			out.datePropertyId = view.datePropertyId;
+			out.includeOverdue = view.includeOverdue;
+		} else if (view.type === 'timeline') {
+			out.startPropertyId = view.startPropertyId;
+			out.endPropertyId = view.endPropertyId;
+			out.scale = view.scale;
+		} else if (view.type === 'board') {
+			out.groupByPropertyId = view.groupByPropertyId;
+			out.cardProperties = view.cardProperties;
 		} else {
 			out.xAxis = view.xAxis;
 			out.yAxis = view.yAxis;

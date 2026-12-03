@@ -69,6 +69,30 @@ export default class GridlinePlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'insert-today-todos-block',
+			name: "Insert Today's TODOs block in current note",
+			editorCallback: (editor: Editor) => {
+				void this.createAndInsertWidget(editor, 'today');
+			},
+		});
+
+		this.addCommand({
+			id: 'insert-gantt-timeline-block',
+			name: 'Insert Gantt Timeline block in current note',
+			editorCallback: (editor: Editor) => {
+				void this.createAndInsertWidget(editor, 'timeline');
+			},
+		});
+
+		this.addCommand({
+			id: 'insert-project-board-block',
+			name: 'Insert Project Board (Kanban) block in current note',
+			editorCallback: (editor: Editor) => {
+				void this.createAndInsertWidget(editor, 'board');
+			},
+		});
+
+		this.addCommand({
 			id: 'insert-eisenhower-matrix-block',
 			name: 'Insert 2×2 Coordinate Matrix (Urgent × Important) in current note',
 			editorCallback: (editor: Editor) => {
@@ -140,7 +164,7 @@ export default class GridlinePlugin extends Plugin {
 
 	private async createAndInsertWidget(
 		editor: Editor,
-		kind: 'table' | 'eisenhower' | 'impact-effort' | 'calendar',
+		kind: 'table' | 'eisenhower' | 'impact-effort' | 'calendar' | 'today' | 'timeline' | 'board',
 	): Promise<void> {
 		const doc = await this.widgetStore.createWidget(kind);
 		const snippet = `\n${createWidgetReferenceSnippet(doc.id)}\n`;

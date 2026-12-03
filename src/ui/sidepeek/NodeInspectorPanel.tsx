@@ -1,6 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Maximize2, Minimize2, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
+import {
+	ExternalLink,
+	FileText,
+	Maximize2,
+	Minimize2,
+	Pencil,
+	Plus,
+	Search,
+	Trash2,
+	Undo2,
+	X,
+} from 'lucide-react';
 import type {
 	DataSourceAdapter,
 	NotePreviewBridge,
@@ -54,7 +65,14 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 	const [newPropOpen, setNewPropOpen] = useState(false);
 	const [newPropName, setNewPropName] = useState('');
 	const [newPropType, setNewPropType] = useState<PropertyType>('text');
+	const [notePickerOpen, setNotePickerOpen] = useState(false);
+	const [noteSearch, setNoteSearch] = useState('');
 	const portalContainer = typeof document !== 'undefined' ? getGridlinePortalContainer() : undefined;
+
+	const vaultNotes = previewBridge?.listVaultNotes ? previewBridge.listVaultNotes() : [];
+	const filteredVaultNotes = noteSearch.trim()
+		? vaultNotes.filter((n) => n.name.toLowerCase().includes(noteSearch.trim().toLowerCase())).slice(0, 15)
+		: vaultNotes.slice(0, 15);
 
 	useEffect(() => {
 		if (!record) {
@@ -195,7 +213,109 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 
 				{/* Property Rows */}
 				<div className="mt-2 space-y-1 border-b pb-3" style={{ borderColor: 'var(--gl-border)' }}>
-					{editableSchemas.map((schema) => (
+					{/* Dedicated Linked Note Property — referencing a Vault file sets node name to that file's name */}
+					{previewBridge?.listVaultNotes && (
+						<div className="grid grid-cols-[96px_1fr] items-center gap-2 py-0.5">
+							<div className="truncate text-xs" style={{ color: 'var(--gl-text-muted)' }}>
+								引用文件
+							</div>
+							<div className="flex min-w-0 items-center gap-1">
+								<Popover.Root
+									open={notePickerOpen}
+									onOpenChange={(next) => {
+										setNotePickerOpen(next);
+										if (!next) setNoteSearch('');
+									}}
+								>
+									<Popover.Trigger asChild>
+										<div role="button" tabIndex={0} className="gl-cell-trigger text-xs">
+											{typeof record.properties.linkedNote === 'string' &&
+											record.properties.linkedNote ? (
+												<span className="inline-flex min-w-0 items-center gap-1">
+													<FileText className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--gl-accent)' }} />
+													<span className="truncate font-medium">
+														{record.properties.linkedNote.replace(/\.md$/, '').split('/').pop()}
+													</span>
+												</span>
+											) : (
+												<span style={{ color: 'var(--gl-text-faint)' }}>選擇筆記…</span>
+											)}
+										</div>
+									</Popover.Trigger>
+									<Popover.Portal container={portalContainer}>
+										<Popover.Content className="gl-popover w-64 p-2" align="start" sideOffset={4}>
+											<div
+												className="mb-1.5 flex items-center gap-1.5 rounded px-2 py-1"
+												style={{ backgroundColor: 'var(--gl-surface)' }}
+											>
+												<Search className="h-3.5 w-3.5 shrink-0 opacity-50" />
+												<input
+													type="text"
+													value={noteSearch}
+													onChange={(e) => setNoteSearch(e.target.value)}
+													placeholder="Search Vault notes…"
+													className="w-full bg-transparent text-xs outline-none"
+													autoFocus
+												/>
+											</div>
+											<div className="max-h-52 space-y-0.5 overflow-y-auto">
+												{filteredVaultNotes.map((note) => (
+													<div
+														key={note.path}
+														role="button"
+														tabIndex={0}
+														onClick={() => {
+															onPatchRecord(
+																record.id,
+																{ linkedNote: note.path },
+																`Link note "${note.name}"`,
+															);
+															onRename(record.id, `[[${note.name}]]`);
+															setNotePickerOpen(false);
+														}}
+														className="gl-menu-item"
+													>
+														<span className="truncate">{note.name}</span>
+													</div>
+												))}
+											</div>
+										</Popover.Content>
+									</Popover.Portal>
+								</Popover.Root>
+
+								{typeof record.properties.linkedNote === 'string' && record.properties.linkedNote && (
+									<>
+										<div
+											role="button"
+											tabIndex={0}
+											onClick={() =>
+												previewBridge.openInHost(String(record.properties.linkedNote), false)
+											}
+											title="Open linked note"
+											className="gl-flat-icon"
+										>
+											<ExternalLink className="h-3 w-3" />
+										</div>
+										<div
+											role="button"
+											tabIndex={0}
+											onClick={() =>
+												onPatchRecord(record.id, { linkedNote: null }, 'Unlink note')
+											}
+											title="Unlink note"
+											className="gl-flat-icon"
+										>
+											<X className="h-3 w-3" />
+										</div>
+									</>
+								)}
+							</div>
+						</div>
+					)}
+
+					{editableSchemas
+						.filter((s) => s.id !== 'linkedNote' && s.id !== 'collapsed')
+						.map((schema) => (
 						<div key={schema.id} className="grid grid-cols-[96px_1fr] items-center gap-2 py-0.5">
 							<div className="truncate text-xs" style={{ color: 'var(--gl-text-muted)' }}>
 								{schema.label}

@@ -552,6 +552,15 @@ export class PluginNodeStore implements DataSourceAdapter {
 	private matchesNodeScope(node: GridlineNode, scope: DataSourceScope): boolean {
 		const rec = nodeToRecord(node);
 		if (!matchesScope(rec, scope)) return false;
+
+		// Today's TODOs aggregates scheduled items across ALL calendars/widgets
+		if (scope.widgetType === 'today') {
+			return (
+				(typeof node.properties.due === 'string' && node.properties.due.trim().length > 0) ||
+				(typeof node.properties.start === 'string' && node.properties.start.trim().length > 0)
+			);
+		}
+
 		if (!scope.widgetId) return true;
 
 		// Explicit widget membership: only show in widgets that own or reference this node
@@ -560,11 +569,14 @@ export class PluginNodeStore implements DataSourceAdapter {
 		}
 
 		// Legacy nodes created before 0.6.0 (no widgetIds):
-		// Never dump undated legacy nodes from other widgets into Calendar's Unscheduled tray
+		// Keep legacy plotted nodes visible in Matrix; never leak into fresh Tables, Boards, Timelines, or Calendar Unscheduled
+		if (scope.widgetType === 'matrix') {
+			return typeof node.properties.x === 'number' || typeof node.properties.y === 'number';
+		}
 		if (scope.widgetType === 'calendar') {
 			return typeof node.properties.due === 'string' && node.properties.due.trim().length > 0;
 		}
-		return true;
+		return false;
 	}
 
 	private broadcastUpsert(node: GridlineNode): void {

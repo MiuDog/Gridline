@@ -23,4 +23,11 @@ export class ObsidianNotePreviewBridge implements NotePreviewBridge {
 	openInHost(recordPath: string, newLeaf = false): void {
 		void this.app.workspace.openLinkText(recordPath, '', newLeaf);
 	}
+
+	listVaultNotes(): Array<{ path: string; name: string }> {
+		return this.app.vault
+			.getMarkdownFiles()
+			.map((f) => ({ path: f.path, name: f.basename }))
+			.sort((a, b) => a.name.localeCompare(b.name));
+	}
 }

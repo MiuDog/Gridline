@@ -64,6 +64,8 @@ export interface NotePreviewBridge {
 	renderPreview(container: HTMLElement, recordPath: string, body: string): () => void;
 	/** Open the note in Obsidian native editor (or new tab) */
 	openInHost(recordPath: string, newLeaf?: boolean): void;
+	/** Optional on-demand list of Vault markdown files for the Linked Note picker */
+	listVaultNotes?(): Array<{ path: string; name: string }>;
 	/** Whether the host supports native Obsidian editing */
 	readonly isObsidianHost: boolean;
 }

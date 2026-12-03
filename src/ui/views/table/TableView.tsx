@@ -8,8 +8,11 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual';
 import * as Popover from '@radix-ui/react-popover';
 import {
+	ArrowLeft,
+	ArrowRight,
 	ChevronDown,
 	ChevronRight,
+	EyeOff,
 	PanelRightOpen,
 	Plus,
 	Trash2,
@@ -21,6 +24,7 @@ import {
 	type NotePreviewBridge,
 	type PropertyPatch,
 	type PropertySchema,
+	type PropertyType,
 	type RecordItem,
 	type SelectOption,
 	type TableViewConfig,
@@ -48,6 +52,9 @@ export interface TableViewProps {
 	onCreateRecord(extraProps?: Record<string, string | number | boolean | null>): void;
 	onUpdateView(updater: (view: TableViewConfig) => TableViewConfig): void;
 	onAddSelectOption(schemaId: string, option: SelectOption): void;
+	onAddColumn?(schema: PropertySchema): void;
+	onUpdateSchema?(updater: (schemas: PropertySchema[]) => PropertySchema[]): void;
+	onDeleteColumn?(propertyId: string): void;
 }
 
 const AGGREGATION_OPTIONS: Array<{ value: AggregationType; label: string }> = [
@@ -81,12 +88,18 @@ export const TableView: React.FC<TableViewProps> = ({
 	onCreateRecord,
 	onUpdateView,
 	onAddSelectOption,
+	onAddColumn,
+	onUpdateSchema,
+	onDeleteColumn,
 }) => {
 	const schemaMap = useMemo(() => new Map(schemas.map((s) => [s.id, s])), [schemas]);
 	const [focusCoord, setFocusCoord] = useState<{ row: number; col: number } | null>(null);
 	const [editingCoord, setEditingCoord] = useState<{ row: number; col: number } | null>(null);
 	const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
 	const [titleDraft, setTitleDraft] = useState('');
+	const [addColOpen, setAddColOpen] = useState(false);
+	const [newColName, setNewColName] = useState('');
+	const [newColType, setNewColType] = useState<PropertyType>('text');
 	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
 		() => new Set(view.groupBy?.collapsedKeys ?? []),
 	);
@@ -315,7 +328,7 @@ export const TableView: React.FC<TableViewProps> = ({
 									return (
 										<th
 											key={header.id}
-											className={`relative select-none border-l px-2.5 py-1.5 font-medium ${
+											className={`relative select-none border-l px-2 py-1.5 font-medium ${
 												isSticky ? 'gl-sticky-col-header' : ''
 											}`}
 											style={{
@@ -324,9 +337,161 @@ export const TableView: React.FC<TableViewProps> = ({
 												borderColor: 'var(--gl-border)',
 											}}
 										>
-											<span className="block truncate">
-												{flexRender(header.column.columnDef.header, header.getContext())}
-											</span>
+											{colMeta.schema.id === 'title' || !onUpdateSchema ? (
+												<span className="block truncate px-0.5">
+													{flexRender(header.column.columnDef.header, header.getContext())}
+												</span>
+											) : (
+												<Popover.Root>
+													<Popover.Trigger asChild>
+														<div
+															role="button"
+															tabIndex={0}
+															className="gl-flat w-full justify-between px-1 py-0 text-[11.5px]"
+														>
+															<span className="truncate">
+																{flexRender(header.column.columnDef.header, header.getContext())}
+															</span>
+														</div>
+													</Popover.Trigger>
+													<Popover.Portal container={portalContainer}>
+														<Popover.Content className="gl-popover w-56 space-y-2 p-2.5 text-xs" align="start">
+															<label className="block">
+																<span className="text-[11px]" style={{ color: 'var(--gl-text-muted)' }}>
+																	Column Name
+																</span>
+																<input
+																	type="text"
+																	value={colMeta.schema.label}
+																	onChange={(e) => {
+																		const nextLabel = e.target.value;
+																		onUpdateSchema((prev) =>
+																			prev.map((s) =>
+																				s.id === colMeta.schema.id
+																					? { ...s, label: nextLabel }
+																					: s,
+																			),
+																		);
+																	}}
+																	className="mt-0.5 w-full rounded border px-2 py-1 text-xs outline-none"
+																	style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
+																/>
+															</label>
+															<label className="block">
+																<span className="text-[11px]" style={{ color: 'var(--gl-text-muted)' }}>
+																	Type
+																</span>
+																<select
+																	value={colMeta.schema.type}
+																	onChange={(e) => {
+																		const nextType = e.target.value as PropertyType;
+																		onUpdateSchema((prev) =>
+																			prev.map((s) =>
+																				s.id === colMeta.schema.id
+																					? {
+																							...s,
+																							type: nextType,
+																							options:
+																								nextType === 'select' || nextType === 'multi_select'
+																									? s.options ?? []
+																									: s.options,
+																						}
+																					: s,
+																			),
+																		);
+																	}}
+																	className="mt-0.5 w-full rounded border px-2 py-1 text-xs"
+																	style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
+																>
+																	<option value="text">Text</option>
+																	<option value="number">Number</option>
+																	<option value="select">Select</option>
+																	<option value="multi_select">Multi-Select</option>
+																	<option value="checkbox">Checkbox</option>
+																	<option value="date">Date</option>
+																	<option value="progress">Progress</option>
+																	<option value="url">URL</option>
+																</select>
+															</label>
+															<div
+																className="flex items-center justify-between border-t pt-1.5"
+																style={{ borderColor: 'var(--gl-border)' }}
+															>
+																<div className="flex items-center gap-0.5">
+																	<div
+																		role="button"
+																		tabIndex={0}
+																		onClick={() =>
+																			onUpdateView((v) => {
+																				const idx = v.columns.findIndex(
+																					(c) => c.propertyId === colMeta.schema.id,
+																				);
+																				if (idx <= 1) return v;
+																				const next = [...v.columns];
+																				[next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+																				return { ...v, columns: next };
+																			})
+																		}
+																		className="gl-flat-icon"
+																		title="Move left"
+																	>
+																		<ArrowLeft className="h-3.5 w-3.5" />
+																	</div>
+																	<div
+																		role="button"
+																		tabIndex={0}
+																		onClick={() =>
+																			onUpdateView((v) => {
+																				const idx = v.columns.findIndex(
+																					(c) => c.propertyId === colMeta.schema.id,
+																				);
+																				if (idx < 0 || idx >= v.columns.length - 1) return v;
+																				const next = [...v.columns];
+																				[next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+																				return { ...v, columns: next };
+																			})
+																		}
+																		className="gl-flat-icon"
+																		title="Move right"
+																	>
+																		<ArrowRight className="h-3.5 w-3.5" />
+																	</div>
+																	<div
+																		role="button"
+																		tabIndex={0}
+																		onClick={() =>
+																			onUpdateView((v) => ({
+																				...v,
+																				columns: v.columns.map((c) =>
+																					c.propertyId === colMeta.schema.id
+																						? { ...c, visible: false }
+																						: c,
+																				),
+																			}))
+																		}
+																		className="gl-flat-icon"
+																		title="Hide column"
+																	>
+																		<EyeOff className="h-3.5 w-3.5" />
+																	</div>
+																</div>
+																{onDeleteColumn && (
+																	<div
+																		role="button"
+																		tabIndex={0}
+																		onClick={() => onDeleteColumn(colMeta.schema.id)}
+																		className="gl-flat"
+																		style={{ color: 'var(--gl-tag-red-fg)' }}
+																	>
+																		<Trash2 className="h-3 w-3" />
+																		<span>Delete</span>
+																	</div>
+																)}
+															</div>
+														</Popover.Content>
+													</Popover.Portal>
+												</Popover.Root>
+											)}
 											<div
 												onMouseDown={(e) =>
 													handleStartResize(colMeta.schema.id, colMeta.config.width, e)
@@ -336,6 +501,97 @@ export const TableView: React.FC<TableViewProps> = ({
 										</th>
 									);
 								})}
+
+								{/* Rightmost + Add Column header */}
+								{onAddColumn && (
+									<th className="border-l px-1 py-1 text-center" style={{ width: 34, borderColor: 'var(--gl-border)' }}>
+										<Popover.Root open={addColOpen} onOpenChange={setAddColOpen}>
+											<Popover.Trigger asChild>
+												<div role="button" tabIndex={0} className="gl-flat-icon" title="Add column">
+													<Plus className="h-3.5 w-3.5" />
+												</div>
+											</Popover.Trigger>
+											<Popover.Portal container={portalContainer}>
+												<Popover.Content className="gl-popover w-56 space-y-2 p-3 text-xs" align="end">
+													<div className="font-semibold">New Column</div>
+													<input
+														type="text"
+														value={newColName}
+														onChange={(e) => setNewColName(e.target.value)}
+														onKeyDown={(e) => {
+															if (e.key === 'Enter' && newColName.trim()) {
+																e.preventDefault();
+																const label = newColName.trim();
+																const id =
+																	label.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '_') ||
+																	`col_${Date.now()}`;
+																onAddColumn({
+																	id,
+																	key: id,
+																	label,
+																	type: newColType,
+																	options:
+																		newColType === 'select' || newColType === 'multi_select'
+																			? []
+																			: undefined,
+																	progressSource: newColType === 'progress' ? 'property' : undefined,
+																});
+																setNewColName('');
+																setAddColOpen(false);
+															}
+														}}
+														placeholder="Column name…"
+														className="w-full rounded border px-2 py-1 text-xs outline-none"
+														style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
+														autoFocus
+													/>
+													<select
+														value={newColType}
+														onChange={(e) => setNewColType(e.target.value as PropertyType)}
+														className="w-full rounded border px-2 py-1 text-xs"
+														style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
+													>
+														<option value="text">Text</option>
+														<option value="number">Number</option>
+														<option value="select">Select</option>
+														<option value="multi_select">Multi-Select</option>
+														<option value="checkbox">Checkbox</option>
+														<option value="date">Date</option>
+														<option value="progress">Progress</option>
+														<option value="url">URL</option>
+													</select>
+													<div
+														role="button"
+														tabIndex={0}
+														onClick={() => {
+															const label = newColName.trim();
+															if (!label) return;
+															const id =
+																label.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '_') ||
+																`col_${Date.now()}`;
+															onAddColumn({
+																id,
+																key: id,
+																label,
+																type: newColType,
+																options:
+																	newColType === 'select' || newColType === 'multi_select'
+																		? []
+																		: undefined,
+																progressSource: newColType === 'progress' ? 'property' : undefined,
+															});
+															setNewColName('');
+															setAddColOpen(false);
+														}}
+														className="gl-flat-accent w-full justify-center"
+													>
+														Add Column
+													</div>
+												</Popover.Content>
+											</Popover.Portal>
+										</Popover.Root>
+									</th>
+								)}
 							</tr>
 						))}
 					</thead>

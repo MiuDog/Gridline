@@ -82,6 +82,7 @@ export interface WorkspaceStoreState {
 	deleteView(viewId: string): void;
 	updateSchema(updater: (schema: PropertySchema[]) => PropertySchema[]): void;
 	addCustomProperty(schema: PropertySchema): void;
+	deleteCustomProperty(propertyId: string): void;
 	reloadSnapshot(): void;
 	dispose(): void;
 }
@@ -528,6 +529,31 @@ export function createWorkspaceStore(options: {
 									...view.columns,
 									{ propertyId: schema.id, width: 132, visible: true, aggregation: 'none' as const },
 								],
+							};
+						}
+						return view;
+					});
+					const nextConfig: WorkspaceConfig = {
+						...state.config,
+						schema: nextSchema,
+						views: nextViews,
+					};
+					scheduleConfigPersist(nextConfig);
+					return { config: nextConfig };
+				});
+			},
+
+			deleteCustomProperty(propertyId) {
+				if (propertyId === 'title') return;
+				set((state) => {
+					const nextSchema = state.config.schema.filter((s) => s.id !== propertyId);
+					const nextViews = state.config.views.map((view) => {
+						if (view.type === 'table') {
+							const nextCols = view.columns.filter((c) => c.propertyId !== propertyId);
+							return {
+								...view,
+								columns: nextCols,
+								visibleProperties: nextCols.filter((c) => c.visible).map((c) => c.propertyId),
 							};
 						}
 						return view;
