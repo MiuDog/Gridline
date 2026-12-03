@@ -25,7 +25,7 @@ export class GridlineSettingsTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName('Default inline toolbar style')
 			.setDesc(
-				'Controls how the toolbar appears on ```gridline blocks. Widget data is stored cleanly inside the plugin folder (.obsidian/plugins/gridline/widgets/).',
+				'Shared data nodes are stored in .obsidian/plugins/gridline/nodes.json and widget configs in widgets/<id>.json — completely decoupled from your Vault files.',
 			)
 			.addDropdown((dd) =>
 				dd

@@ -16,7 +16,8 @@ export interface StoredWidgetDocument {
 	id: string;
 	config: WorkspaceConfig;
 	options: GridlineBlockOptions;
-	items: InlineItemData[];
+	/** Legacy 0.3.0 field; auto-migrated into shared nodes.json on load */
+	items?: InlineItemData[];
 	updatedAt: number;
 }
 

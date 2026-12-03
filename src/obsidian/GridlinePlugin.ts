@@ -1,11 +1,8 @@
 import { Plugin, type Editor } from 'obsidian';
 import { createWidgetReferenceSnippet } from '@core/index';
-import {
-	ObsidianVaultAdapter,
-	type ObsidianHostAppLike,
-} from '@adapters/ObsidianVaultAdapter';
 import { ObsidianNotePreviewBridge } from '@adapters/ObsidianNotePreviewBridge';
 import { ObsidianExternalCalendarService } from '@adapters/ExternalCalendarService';
+import { PluginNodeStore } from '@adapters/PluginNodeStore';
 import { PluginWidgetStore } from './PluginWidgetStore';
 import { GridlineEmbedChild } from './EmbedChild';
 import {
@@ -17,7 +14,7 @@ import '@ui/styles/gridline.css';
 
 export default class GridlinePlugin extends Plugin {
 	settings: GridlineSettings = { ...DEFAULT_GRIDLINE_SETTINGS };
-	vaultAdapter!: ObsidianVaultAdapter;
+	nodeStore!: PluginNodeStore;
 	previewBridge!: ObsidianNotePreviewBridge;
 	calendarService!: ObsidianExternalCalendarService;
 	widgetStore!: PluginWidgetStore;
@@ -25,10 +22,13 @@ export default class GridlinePlugin extends Plugin {
 	async onload(): Promise<void> {
 		await this.loadSettings();
 
-		this.vaultAdapter = new ObsidianVaultAdapter(this.app as unknown as ObsidianHostAppLike);
+		const pluginDir = this.manifest.dir || `${this.app.vault.configDir}/plugins/gridline`;
+		this.nodeStore = new PluginNodeStore(this.app.vault.adapter, pluginDir);
+		await this.nodeStore.load();
+
 		this.previewBridge = new ObsidianNotePreviewBridge(this.app);
 		this.calendarService = new ObsidianExternalCalendarService();
-		this.widgetStore = new PluginWidgetStore(this.app, this.manifest.dir);
+		this.widgetStore = new PluginWidgetStore(this.app, pluginDir);
 
 		this.registerMarkdownCodeBlockProcessor('gridline', (source, el, ctx) => {
 			ctx.addChild(new GridlineEmbedChild(el, source, ctx, this));
@@ -70,7 +70,8 @@ export default class GridlinePlugin extends Plugin {
 	}
 
 	onunload(): void {
-		this.vaultAdapter?.dispose();
+		void this.nodeStore?.flushSave();
+		this.nodeStore?.dispose();
 	}
 
 	private async createAndInsertWidget(

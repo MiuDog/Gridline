@@ -1,97 +1,44 @@
 # Gridline
 
-**Inline-first interactive productivity widgets for native Obsidian Markdown notes.**
+**Inline-first interactive productivity widgets for native Obsidian Markdown notes, backed by a shared plugin-owned data node layer.**
 
-Gridline does not replace Obsidian's note workflow or force you into a separate app window. You compose your own native Markdown documents — headings, callouts, daily notes, project hubs — and freely embed interactive ```` ```gridline ```` widgets anywhere inside the note. Every widget reads and writes standard `.md` YAML Frontmatter directly, with zero external config folders.
-
----
-
-## Core Philosophy
-
-- **Native Notes First**: Your `.md` files remain the page layout and single source of truth. Gridline only provides specialized rendering and interactive capabilities inside ```` ```gridline ```` blocks.
-- **Self-Contained Block Config**: Each block's filter, sort, group, column widths, and matrix axes live cleanly as YAML inside the block itself and automatically persist back to the note when adjusted in the UI.
-- **Multi-Block Live Sync**: Place multiple widgets inside the same note (for example, a 2×2 Priority Matrix at the top and a Tasks Table below). Dragging a card in one block updates the other instantly.
-- **Zero Chrome / Theme Native**: Scoped `.gl-root` CSS layers map directly to Obsidian's theme variables (Light/Dark + custom themes like MicroStereo), with Portal-rendered Side Peek and Popovers that are never clipped by code block containers.
+Gridline separates **productivity data nodes** (tasks, events, items) from your Obsidian Vault `.md` files. All data nodes live cleanly inside `.obsidian/plugins/gridline/nodes.json` and are shared live across every widget you embed — Table, Calendar (with external `.ics` sync), and Mathematical 2×2 Coordinate Grid. Your native Markdown notes only hold a clean 1-line `id:` reference, and reference Vault notes purely via Obsidian's native `[[Wikilink]]` syntax.
 
 ---
 
-## Phase 1 MVP Widgets
+## Architecture Highlights
 
-- **Table Widget (`type: table`)**: TanStack Table + auto-height / virtualized scrolling, sticky frozen title column with hover `OPEN`, drag-resizable columns, collapsible Row Grouping, multi-row batch actions, keyboard grid navigation, and footer aggregations (`Count`, `Sum`, `Avg`, `Min`, `Max`, `% Checked`).
-- **2×2 Matrix Widget (`type: matrix`)**: Generic dual-axis matrix powered by Pragmatic Drag and Drop — supports **Eisenhower (`urgent × important`)**, **Impact × Effort (numeric thresholds)**, or any custom property pair (`boolean`, `threshold`, `option_bucket`). Dragging cards across quadrants atomically updates both Frontmatter properties in a single undoable transaction, with WIP limits and an **Unassigned Tray**.
-- **Side Peek Drawer**: Viewport-level Portal drawer for editing any note's Frontmatter properties inline, adding new properties, stepping through records (`Alt+↑/↓`), and previewing Markdown content without leaving your current note.
+- **Decoupled Plugin Data Layer**:
+  - `.obsidian/plugins/gridline/nodes.json` — Shared pool of Gridline data nodes (`task` / `event` / `item`). Zero Vault `.md` scanning, zero Vault file clutter.
+  - `.obsidian/plugins/gridline/widgets/<id>.json` — Per-widget view configuration (filters, sorts, columns, axes, external calendars).
+  - Native `.md` notes only keep a clean reference block:
+    ````markdown
+    ```gridline
+    id: calendar-x7k2p9
+    ```
+    ````
+- **Cross-Widget Live Reuse**: Create a task in a **Calendar** widget on your Daily Note → it immediately appears in your **2×2 Coordinate Matrix** and **Table** widgets on your Project Hub. Dragging or editing in any widget syncs everywhere in real time.
+- **Native `[[Wikilink]]` Integration**: Type `[[Any Note]]` inside any node's title or notes to link directly to native Obsidian files without coupling schemas to your Vault.
+- **Flat, Theme-Safe UI**: Unlayered flat controls (`.gl-flat`) stay clean even with 3D-button themes like MicroStereo, with single hover-aligned borders and Portal-rendered Side Peek drawers.
 
 ---
 
-## Usage in Any Native Note
+## Included Widgets
 
-Use Obsidian's Command Palette (`Ctrl/Cmd + P`) to insert a widget at your cursor:
-- `Gridline: Insert Table block in current note`
-- `Gridline: Insert 2×2 Priority Matrix (Eisenhower) in current note`
-- `Gridline: Insert 2×2 Matrix (Impact × Effort) in current note`
-
-Or write a concise ```` ```gridline ```` block directly in Markdown:
-
-### 2×2 Priority Matrix (Eisenhower)
-
-````markdown
-```gridline
-type: matrix
-preset: eisenhower
-title: Weekly Priorities
-source:
-  folders: ["Projects"]
-```
-````
-
-### Tasks Table
-
-````markdown
-```gridline
-type: table
-title: Project Tasks
-maxHeight: 420
-source:
-  tags: ["task"]
-```
-````
+- **Table (`Insert Table block`)**: Flat inline property editors, double-click title rename, column resize, grouping, batch actions, keyboard grid focus, and footer aggregations.
+- **2×2 Coordinate Grid (`Insert 2×2 Coordinate Matrix`)**: Mathematical Cartesian plane with `X/Y` axes, double-click plotting, continuous 2D drag positioning `(x, y)`, and quadrant presets (`Urgent × Important`, `Impact × Effort`).
+- **Calendar (`Insert Calendar block`)**: Month grid, drag-to-reschedule, click `+` on any day to add a task, unscheduled tray, and **External Calendar (`.ics` / `webcal://`) subscription** for Google Calendar, Apple iCloud, and Outlook via Obsidian `requestUrl`.
 
 ---
 
 ## Development
 
 ```bash
-# Install dependencies
 npm install
-
-# Run unit & adapter tests (Vitest)
-npm test
-
-# Launch Native Note Simulator in browser (HMR + Mock Vault)
-npm run dev
-
-# Build Obsidian plugin bundle (outputs main.js + styles.css)
-npm run build:plugin
-
-# Build standalone web bundle
-npm run build:web
+npm test              # Vitest unit & store tests
+npm run dev           # Browser Native Note Simulator (shared nodes.json)
+npm run build:plugin  # Outputs main.js + styles.css for Obsidian
 ```
-
-### Manual Installation in Obsidian
-
-1. Run `npm run build:plugin`.
-2. Copy `manifest.json`, `main.js`, and `styles.css` into `<your-vault>/.obsidian/plugins/gridline/`.
-3. Enable **Gridline** in Obsidian Settings → Community Plugins.
-
----
-
-## Roadmap
-
-- **Phase 1 (Current MVP)**: Core query/schema/mutation engine, Optimistic Frontmatter Sync, Inline Table & 2×2 Matrix widgets, Portal Side Peek Drawer, self-writing ```` ```gridline ```` YAML persistence.
-- **Phase 2**: Inline Kanban Board (with Swimlanes), Calendar & Time-Blocking widget, Gantt Timeline with `depends_on` arrows, Formula properties.
-- **Phase 3**: Gallery / List / Feed / Form widgets, Chart & KPI Cards, optional Obsidian native `BasesView` bridge.
-
-See [architecture.md](architecture.md) for the complete architectural specification.
 
 ## License
 

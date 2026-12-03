@@ -7,11 +7,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import {
 	parseGridlineCodeBlock,
 	parseWidgetReferenceId,
-	type DataSourceAdapter,
-	type InlineItemData,
 	type WorkspaceConfig,
 } from '@core/index';
-import { InlineItemsAdapter } from '@adapters/InlineItemsAdapter';
 import { createWorkspaceStore, type WorkspaceStoreApi } from '@ui/store/createWorkspaceStore';
 import { GridlineShell } from '@ui/shell/GridlineShell';
 import { syncPortalTheme } from '@ui/components/portal';
@@ -55,43 +52,50 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 
 	private async mount(): Promise<void> {
 		try {
+			await this.plugin.nodeStore.load();
+
 			const refId = parseWidgetReferenceId(this.source);
 			let doc: StoredWidgetDocument | null = null;
 
 			if (refId) {
 				doc = await this.plugin.widgetStore.loadWidget(refId);
 				if (!doc) {
-					// Auto-initialize missing referenced widget so manual `id: my-cal` works seamlessly
 					const fallbackParsed = parseGridlineCodeBlock(this.source, refId);
 					doc = {
 						schemaVersion: 1,
 						id: refId,
 						config: fallbackParsed.config,
 						options: fallbackParsed.options,
-						items: fallbackParsed.config.items ?? [],
 						updatedAt: Date.now(),
 					};
 					await this.plugin.widgetStore.saveWidget(doc);
 				}
 			} else {
-				// Backwards-compatible inline YAML block: persist state in plugin folder keyed by source hash
-				// so edits NEVER rewrite the .md note or cause Live Preview remount flicker.
 				const syntheticId = `inline-${stableHash(`${this.ctx.sourcePath}::${this.source.trim()}`)}`;
 				const existing = await this.plugin.widgetStore.loadWidget(syntheticId);
 				if (existing) {
 					doc = existing;
 				} else {
 					const parsed = parseGridlineCodeBlock(this.source, syntheticId);
+					if (parsed.config.items && parsed.config.items.length > 0) {
+						await this.plugin.nodeStore.importLegacyItems(parsed.config.items);
+					}
 					doc = {
 						schemaVersion: 1,
 						id: syntheticId,
-						config: parsed.config,
+						config: { ...parsed.config, items: undefined },
 						options: parsed.options,
-						items: parsed.config.items ?? [],
 						updatedAt: Date.now(),
 					};
 					await this.plugin.widgetStore.saveWidget(doc);
 				}
+			}
+
+			// One-time migration if a 0.3.0 widget file still had embedded items[]
+			if (doc.items && doc.items.length > 0) {
+				await this.plugin.nodeStore.importLegacyItems(doc.items);
+				doc = { ...doc, items: undefined };
+				await this.plugin.widgetStore.saveWidget(doc);
 			}
 
 			if (this.disposed) return;
@@ -114,41 +118,24 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 				hostEl.style.maxHeight = `${effectiveOptions.maxHeight}px`;
 			}
 
-			let inlineAdapter: InlineItemsAdapter | null = null;
-
-			const scheduleSaveToPluginDir = (
-				nextConfig?: WorkspaceConfig,
-				nextItems?: InlineItemData[],
-			) => {
+			const scheduleSaveWidgetConfig = (nextConfig: WorkspaceConfig) => {
 				if (this.saveTimer) clearTimeout(this.saveTimer);
 				this.saveTimer = setTimeout(() => {
-					const cfg = nextConfig ?? this.store?.getState().config ?? activeDoc.config;
-					const items = nextItems ?? inlineAdapter?.exportItems() ?? activeDoc.items;
 					void this.plugin.widgetStore.saveWidget({
 						schemaVersion: 1,
 						id: activeDoc.id,
-						config: cfg,
+						config: nextConfig,
 						options: effectiveOptions,
-						items,
 						updatedAt: Date.now(),
 					});
 				}, 220);
 			};
 
-			let adapter: DataSourceAdapter;
-			if (activeDoc.config.dataMode === 'vault') {
-				adapter = this.plugin.vaultAdapter;
-			} else {
-				inlineAdapter = new InlineItemsAdapter(activeDoc.items ?? [], (items) => {
-					scheduleSaveToPluginDir(undefined, items);
-				});
-				adapter = inlineAdapter;
-			}
-
+			// Every widget shares the single plugin-owned PluginNodeStore (decoupled from Vault)
 			const store = createWorkspaceStore({
-				adapter,
+				adapter: this.plugin.nodeStore,
 				initialConfig: activeDoc.config,
-				onConfigChange: (nextConfig) => scheduleSaveToPluginDir(nextConfig),
+				onConfigChange: scheduleSaveWidgetConfig,
 			});
 			this.store = store;
 
@@ -160,7 +147,7 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 			this.root.render(
 				React.createElement(GridlineShell, {
 					store,
-					adapter,
+					adapter: this.plugin.nodeStore,
 					previewBridge: this.plugin.previewBridge,
 					calendarFetcher: this.plugin.calendarService,
 					toolbarMode: effectiveOptions.toolbar,
