@@ -1,26 +1,26 @@
 # Gridline 架構設計
 
-Gridline 是一個將 **Obsidian 本地 Markdown 知識庫**與 **Notion 等級多重視圖互動介面**結合的外掛系統。所有視圖共用同一份 Markdown Frontmatter 資料來源，使用者可在表格、四象限矩陣、看板、甘特圖、日曆與儀表板之間無縫切換；任何視圖內的拖曳或行內編輯皆直接原子寫回原始 `.md` 檔案。
+Gridline 是一個 **Inline-First（原生文件優先）** 的 Obsidian 互動元件系統。它不取代 Obsidian 原生筆記工作流，也不另開獨立資料庫 App 視窗，而是讓使用者在任意原生 `.md` 筆記中自由插入 ```` ```gridline ```` 互動元件（如資料庫表格、四象限矩陣、未來的看板／甘特圖／日曆），僅提供專門的視覺化渲染與雙向互動能力。所有元件共享同一份 Vault Markdown Frontmatter 作為單一事實來源，在任一元件內拖曳或編輯都會原子寫回原始 `.md` 檔案並即時同步至同頁其他元件。
 
-本文件定義 Gridline 的系統分層、核心資料模型、View Config 儲存契約、雙向同步與撤銷機制、Phase 1（Table View + 2×2 Matrix View）實作規格，以及建置與驗證邊界。
+本文件定義 Gridline 的系統分層、核心資料模型、Inline YAML 設定契約、雙向同步與撤銷機制、Phase 1（Table + 2×2 Matrix）實作規格，以及建置與驗證邊界。
 
 ---
 
 ## 一、核心設計原則
 
-1. **Single Source of Truth（純 Markdown 單一事實來源）**
-   * 每筆紀錄即是一篇 Vault 內的 `.md` 筆記；欄位值存於標準 YAML Frontmatter，不另建私有黑箱資料庫。
-   * 優先沿用 Obsidian 原生可讀格式（如 ISO 日期字串、標準 `[[Wikilink]]` 關聯、平坦雙欄位日期區間），確保離開外掛後筆記仍 100% 可讀可編輯。
-2. **Core / UI / Host 三層解耦**
+1. **Native Notes First（原生筆記為唯一版面宿主）**
+   * 使用者以原生 Markdown 標題、段落、Callout、多欄排版自由組織頁面，在需要互動能力的位置放入 ```` ```gridline ```` 區塊即可。
+   * 不強制建立 `_gridline/` 外部設定資料夾，也不強佔側欄／分頁工作區。
+2. **Single Source of Truth（純 Markdown 單一事實來源）**
+   * 每筆紀錄即是一篇 Vault 內的 `.md` 筆記；欄位值存於標準 YAML Frontmatter，優先沿用 Obsidian 原生格式（ISO 日期、`[[Wikilink]]` 關聯、平坦雙欄位日期區間）。
+3. **Core / UI / Host 三層解耦與雙宿主運行**
    * 查詢引擎、Schema 推斷、篩選排序分組與撤銷堆疊全部實作為純 TypeScript（零 DOM、零 Obsidian 依賴）。
-   * React 視圖元件僅依賴標準化的 `RecordItem[]`、`PropertySchema[]`、`ViewConfig` 與 `DataSourceAdapter` 契約。
-3. **三宿主運行模式（Tri-Host Runtime）**
-   * **Obsidian 全頁工作台（`ItemView`）**：支援多視圖分頁、完整 Toolbar、Side Peek 與未來的 Bento 複合儀表板。
-   * **Obsidian 筆記內嵌（`MarkdownRenderChild`）**：透過 ```` ```gridline ```` 程式碼區塊在任意筆記中嵌入單一視圖。
-   * **瀏覽器獨立模式（Vite Standalone + `MockDataSourceAdapter`）**：無需重載 Obsidian 即可進行毫秒級 HMR UI 開發與自動化互動測試。
-   * *預留擴充*：未來可透過薄層 `BasesAdapter` 將個別視圖（如四象限、甘特圖）註冊進 Obsidian 原生 `registerBasesView()`。
-4. **作用域樣式隔離（取代 Shadow DOM）**
-   * 採用 `.gl-root` 作用域容器 ＋ Tailwind CSS `@layer` ＋ Obsidian 原生 CSS 變數映射，避開 Shadow DOM 與 Radix UI Portal（Popover / Dropdown / Dialog）及嵌入式容器 `overflow` 裁切的衝突，並原生相容亮暗模式與第三方主題（包含 MicroStereo）。
+   * **Obsidian 原生筆記內嵌（`MarkdownRenderChild`）**：透過 ```` ```gridline ```` 程式碼區塊在 Live Preview 與 Reading View 渲染互動元件，並支援 UI 調整後自動寫回該區塊 YAML。
+   * **瀏覽器原生筆記模擬器（Vite Standalone + `MockDataSourceAdapter`）**：在單一模擬 Markdown 文件內同時嵌入多個即時聯動的 Gridline 元件，提供毫秒級 HMR 調校與互動回歸驗證。
+4. **作用域樣式隔離與 Viewport Portal**
+   * 採用 `@layer theme, base, components, utilities;` ＋ `.gl-root` 作用域容器 ＋ Obsidian 原生 CSS 變數映射（零全域 Preflight 污染，相容亮暗與 MicroStereo 等主題）。
+   * `SidePeekDrawer`、Radix Popover 與 Toast 全部 Portal 至 `document.body` 下的單例 `.gl-portal-root`，徹底避開 Obsidian 程式碼區塊容器（`contain` / `overflow`）對 `position: fixed` 與彈窗的裁切。
+   * 同頁多元件透過 `instanceId` 嚴格隔離 Pragmatic DnD 拖曳監聽與鍵盤焦點快捷鍵。
 
 ---
 

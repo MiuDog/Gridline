@@ -1,14 +1,10 @@
-import { Plugin, type WorkspaceLeaf } from 'obsidian';
+import { Plugin, type Editor } from 'obsidian';
+import { createInsertableSnippet } from '@core/index';
 import {
 	ObsidianVaultAdapter,
 	type ObsidianHostAppLike,
 } from '@adapters/ObsidianVaultAdapter';
 import { ObsidianNotePreviewBridge } from '@adapters/ObsidianNotePreviewBridge';
-import { WorkspaceConfigStore } from './WorkspaceConfigStore';
-import {
-	GRIDLINE_WORKBENCH_VIEW_TYPE,
-	GridlineWorkbenchView,
-} from './WorkbenchView';
 import { GridlineEmbedChild } from './EmbedChild';
 import {
 	DEFAULT_GRIDLINE_SETTINGS,
@@ -21,33 +17,39 @@ export default class GridlinePlugin extends Plugin {
 	settings: GridlineSettings = { ...DEFAULT_GRIDLINE_SETTINGS };
 	vaultAdapter!: ObsidianVaultAdapter;
 	previewBridge!: ObsidianNotePreviewBridge;
-	configStore!: WorkspaceConfigStore;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
 
 		this.vaultAdapter = new ObsidianVaultAdapter(this.app as unknown as ObsidianHostAppLike);
 		this.previewBridge = new ObsidianNotePreviewBridge(this.app);
-		this.configStore = new WorkspaceConfigStore(this.app, this.settings.workspaceDir);
 
-		this.registerView(
-			GRIDLINE_WORKBENCH_VIEW_TYPE,
-			(leaf: WorkspaceLeaf) => new GridlineWorkbenchView(leaf, this),
-		);
-
+		// Primary surface: inline ```gridline code blocks inside native Markdown notes
 		this.registerMarkdownCodeBlockProcessor('gridline', (source, el, ctx) => {
-			ctx.addChild(new GridlineEmbedChild(el, source, this));
-		});
-
-		this.addRibbonIcon('layout-grid', 'Open Gridline Workspace', () => {
-			void this.activateWorkbench();
+			ctx.addChild(new GridlineEmbedChild(el, source, ctx, this));
 		});
 
 		this.addCommand({
-			id: 'open-workbench',
-			name: 'Open Gridline Command Center',
-			callback: () => {
-				void this.activateWorkbench();
+			id: 'insert-table-block',
+			name: 'Insert Table block in current note',
+			editorCallback: (editor: Editor) => {
+				this.insertSnippetAtCursor(editor, 'table');
+			},
+		});
+
+		this.addCommand({
+			id: 'insert-eisenhower-matrix-block',
+			name: 'Insert 2×2 Priority Matrix (Eisenhower) in current note',
+			editorCallback: (editor: Editor) => {
+				this.insertSnippetAtCursor(editor, 'eisenhower');
+			},
+		});
+
+		this.addCommand({
+			id: 'insert-impact-effort-matrix-block',
+			name: 'Insert 2×2 Matrix (Impact × Effort) in current note',
+			editorCallback: (editor: Editor) => {
+				this.insertSnippetAtCursor(editor, 'impact-effort');
 			},
 		});
 
@@ -58,18 +60,12 @@ export default class GridlinePlugin extends Plugin {
 		this.vaultAdapter?.dispose();
 	}
 
-	async activateWorkbench(workspaceId?: string): Promise<void> {
-		const { workspace } = this.app;
-		const existing = workspace.getLeavesOfType(GRIDLINE_WORKBENCH_VIEW_TYPE)[0];
-		const leaf = existing ?? workspace.getLeaf('tab');
-		await leaf.setViewState({
-			type: GRIDLINE_WORKBENCH_VIEW_TYPE,
-			active: true,
-			state: {
-				workspaceId: workspaceId ?? this.settings.defaultWorkspaceId,
-			},
-		});
-		workspace.revealLeaf(leaf);
+	private insertSnippetAtCursor(
+		editor: Editor,
+		kind: 'table' | 'eisenhower' | 'impact-effort',
+	): void {
+		const snippet = `\n${createInsertableSnippet(kind)}\n`;
+		editor.replaceSelection(snippet);
 	}
 
 	async loadSettings(): Promise<void> {

@@ -10,6 +10,7 @@ import {
 	createDefaultWorkspaceConfig,
 	createEisenhowerMatrixView,
 	createImpactEffortMatrixView,
+	createInsertableSnippet,
 	createPatchTransaction,
 	createSchemaMap,
 	evaluateFilterGroup,
@@ -18,8 +19,8 @@ import {
 	groupRecords,
 	matchesScope,
 	parseGridlineCodeBlock,
-	parseWorkspaceConfig,
-	serializeWorkspaceConfig,
+	replaceCodeBlockInMarkdown,
+	serializeGridlineCodeBlock,
 	sortRecords,
 	type MatrixViewConfig,
 	type PropertySchema,
@@ -310,40 +311,63 @@ describe('MutationEngine & UndoManager', () => {
 	});
 });
 
-describe('ConfigSerializer', () => {
-	it('round-trips WorkspaceConfig JSON and parses both code block modes', () => {
-		const original = createDefaultWorkspaceConfig('my-hub', 'My Hub');
-		const parsed = parseWorkspaceConfig(serializeWorkspaceConfig(original));
-		expect(parsed.id).toBe('my-hub');
-		expect(parsed.views.length).toBe(3);
-
-		const refBlock = parseGridlineCodeBlock(`
-workspace: my-hub
-view: view-matrix-eisenhower
-height: 540
-showToolbar: false
-`);
-		expect(refBlock).toEqual({
-			mode: 'reference',
-			workspace: 'my-hub',
-			view: 'view-matrix-eisenhower',
-			height: 540,
-			showToolbar: false,
-		});
-
-		const inlineBlock = parseGridlineCodeBlock(`
+describe('ConfigSerializer (Inline Note Blocks)', () => {
+	it('parses and round-trips self-contained ```gridline YAML blocks', () => {
+		const parsed = parseGridlineCodeBlock(`
+type: matrix
+preset: eisenhower
+title: "Sprint Matrix"
+maxHeight: 480
+toolbar: full
 source:
   folders: ["Projects/Gridline"]
   tags: ["task"]
-view:
-  type: matrix
-  title: "Sprint Matrix"
 `);
-		expect(inlineBlock.mode).toBe('inline');
-		if (inlineBlock.mode === 'inline') {
-			expect(inlineBlock.config.source.folders).toEqual(['Projects/Gridline']);
-			expect(inlineBlock.config.views[0].type).toBe('matrix');
-			expect(inlineBlock.config.views[0].name).toBe('Sprint Matrix');
-		}
+		expect(parsed.config.source.folders).toEqual(['Projects/Gridline']);
+		expect(parsed.config.views[0].type).toBe('matrix');
+		expect(parsed.config.views[0].name).toBe('Sprint Matrix');
+		expect(parsed.options).toEqual({
+			height: undefined,
+			maxHeight: 480,
+			toolbar: 'full',
+		});
+
+		const serialized = serializeGridlineCodeBlock(parsed.config, parsed.options);
+		const reparsed = parseGridlineCodeBlock(serialized);
+		expect(reparsed.config.views[0].type).toBe('matrix');
+		expect(reparsed.config.views[0].name).toBe('Sprint Matrix');
+		expect(reparsed.config.source.folders).toEqual(['Projects/Gridline']);
+		expect(reparsed.options.maxHeight).toBe(480);
+	});
+
+	it('replaces only the interior of the targeted ```gridline fence inside a Markdown note', () => {
+		const note = [
+			'# Weekly Note',
+			'',
+			'```gridline',
+			'type: table',
+			'title: Old Title',
+			'```',
+			'',
+			'Paragraph below stays untouched.',
+		].join('\n');
+
+		const updated = replaceCodeBlockInMarkdown(note, 2, 5, 'type: table\ntitle: New Title');
+		expect(updated).toBe(
+			[
+				'# Weekly Note',
+				'',
+				'```gridline',
+				'type: table',
+				'title: New Title',
+				'```',
+				'',
+				'Paragraph below stays untouched.',
+			].join('\n'),
+		);
+
+		// Refuses to touch non-gridline fences
+		expect(replaceCodeBlockInMarkdown(note, 0, 2, 'bad')).toBeNull();
+		expect(createInsertableSnippet('eisenhower')).toContain('preset: eisenhower');
 	});
 });

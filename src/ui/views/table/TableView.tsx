@@ -34,6 +34,8 @@ export interface TableViewProps {
 	schemas: PropertySchema[];
 	view: TableViewConfig;
 	selectedIds: string[];
+	autoHeight?: boolean;
+	maxHeight?: number;
 	onToggleSelect(recordId: string): void;
 	onSetSelectedIds(ids: string[]): void;
 	onOpenSidePeek(recordId: string): void;
@@ -63,6 +65,8 @@ export const TableView: React.FC<TableViewProps> = ({
 	schemas,
 	view,
 	selectedIds,
+	autoHeight = true,
+	maxHeight,
 	onToggleSelect,
 	onSetSelectedIds,
 	onOpenSidePeek,
@@ -133,11 +137,14 @@ export const TableView: React.FC<TableViewProps> = ({
 		[flatRows],
 	);
 
+	const shouldVirtualize = !autoHeight || flatRows.length > 60 || maxHeight !== undefined;
+
 	const rowVirtualizer = useVirtualizer({
 		count: flatRows.length,
 		getScrollElement: () => scrollContainerRef.current,
 		estimateSize: (index) => (flatRows[index]?.kind === 'group' ? 34 : 38),
 		overscan: 12,
+		enabled: shouldVirtualize,
 	});
 
 	const handleStartResize = useCallback(
@@ -226,10 +233,12 @@ export const TableView: React.FC<TableViewProps> = ({
 	const totalTableWidth =
 		40 + visibleColumns.reduce((sum, c) => sum + c.config.width, 0);
 
-	const virtualItems = rowVirtualizer.getVirtualItems();
-	const paddingTop = virtualItems.length > 0 ? virtualItems[0].start : 0;
+	const virtualItems = shouldVirtualize
+		? rowVirtualizer.getVirtualItems()
+		: flatRows.map((_, index) => ({ index, start: 0, end: 0 }));
+	const paddingTop = shouldVirtualize && virtualItems.length > 0 ? virtualItems[0].start : 0;
 	const paddingBottom =
-		virtualItems.length > 0
+		shouldVirtualize && virtualItems.length > 0
 			? rowVirtualizer.getTotalSize() - virtualItems[virtualItems.length - 1].end
 			: 0;
 
@@ -241,7 +250,15 @@ export const TableView: React.FC<TableViewProps> = ({
 			tabIndex={0}
 			onKeyDown={handleGridKeyDown}
 		>
-			<div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-auto">
+			<div
+				ref={scrollContainerRef}
+				className="min-h-0 flex-1 overflow-auto"
+				style={
+					shouldVirtualize && autoHeight
+						? { maxHeight: maxHeight ?? 520 }
+						: undefined
+				}
+			>
 				<table
 					className="border-collapse text-left"
 					style={{ width: Math.max(totalTableWidth, 640), tableLayout: 'fixed' }}

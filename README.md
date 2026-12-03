@@ -1,54 +1,58 @@
 # Gridline
 
-**Notion-grade multi-view productivity workspace for Obsidian, powered by local Markdown Frontmatter.**
+**Inline-first interactive productivity widgets for native Obsidian Markdown notes.**
 
-Gridline combines Obsidian's local-first Markdown vault with unified, interactive database views. Every view reads and writes the exact same `.md` YAML Frontmatter — switch seamlessly between Table View and 2×2 Priority Matrix, drag cards across quadrants, edit properties inline, and preview notes in Side Peek without leaving your workspace.
-
----
-
-## Phase 1 MVP Features
-
-- **Single Source of Truth (Markdown SSOT)**: Standard YAML Frontmatter + Obsidian-native `[[Wikilink]]` relations + flat dual-key date ranges (`start` / `due`) + zero-I/O task checklist progress from `metadataCache`.
-- **Table View**: Powered by TanStack Table + TanStack Virtual — sticky frozen title column with hover `OPEN`, column width drag-resizing, collapsible Row Grouping, multi-row batch actions, keyboard grid navigation (`↑ ↓ ← →`, `Enter`, `Space`, `Esc`), and per-column Footer Aggregations (`Count`, `Sum`, `Avg`, `Min`, `Max`, `% Checked`).
-- **Generic 2×2 Matrix View**: Built with Atlassian Pragmatic Drag and Drop — supports **Eisenhower (`urgent × important`)**, **Impact × Effort (numeric thresholds)**, or any two custom properties (`boolean`, `threshold`, `option_bucket`). Dragging a card across quadrants atomically updates both Frontmatter fields in a single undoable transaction, with WIP limit indicators and an **Unassigned Tray** for notes missing axis attributes.
-- **Unified View Control Bar**: View Tabs, AND/OR Filter Builder (with relative dates), multi-key Sort, Group By, Property visibility/ordering, instant search (`/`), transactional Undo/Redo (`Ctrl/Cmd+Z`), and filter-aware `+ New` note creation.
-- **Side Peek Drawer**: Resizable right-hand drawer with inline title rename, complete Inline Property Editors (Text, Number, Select/Multi-Select with instant option creation, Date, Date Range, Relation, Checkbox, Progress, URL), `+ Add property`, `Alt+↑/↓` record stepping, and native Obsidian Markdown preview.
-- **Tri-Host Runtime**:
-  1. Full-page Obsidian `ItemView` Command Center
-  2. Embedded ```` ```gridline ```` Markdown Code Blocks (reference or inline YAML mode)
-  3. Browser Standalone Mode (`npm run dev`) with mock vault data and Light/Dark theme switcher
+Gridline does not replace Obsidian's note workflow or force you into a separate app window. You compose your own native Markdown documents — headings, callouts, daily notes, project hubs — and freely embed interactive ```` ```gridline ```` widgets anywhere inside the note. Every widget reads and writes standard `.md` YAML Frontmatter directly, with zero external config folders.
 
 ---
 
-## Embedding in Notes
+## Core Philosophy
 
-### Reference a Workspace
+- **Native Notes First**: Your `.md` files remain the page layout and single source of truth. Gridline only provides specialized rendering and interactive capabilities inside ```` ```gridline ```` blocks.
+- **Self-Contained Block Config**: Each block's filter, sort, group, column widths, and matrix axes live cleanly as YAML inside the block itself and automatically persist back to the note when adjusted in the UI.
+- **Multi-Block Live Sync**: Place multiple widgets inside the same note (for example, a 2×2 Priority Matrix at the top and a Tasks Table below). Dragging a card in one block updates the other instantly.
+- **Zero Chrome / Theme Native**: Scoped `.gl-root` CSS layers map directly to Obsidian's theme variables (Light/Dark + custom themes like MicroStereo), with Portal-rendered Side Peek and Popovers that are never clipped by code block containers.
+
+---
+
+## Phase 1 MVP Widgets
+
+- **Table Widget (`type: table`)**: TanStack Table + auto-height / virtualized scrolling, sticky frozen title column with hover `OPEN`, drag-resizable columns, collapsible Row Grouping, multi-row batch actions, keyboard grid navigation, and footer aggregations (`Count`, `Sum`, `Avg`, `Min`, `Max`, `% Checked`).
+- **2×2 Matrix Widget (`type: matrix`)**: Generic dual-axis matrix powered by Pragmatic Drag and Drop — supports **Eisenhower (`urgent × important`)**, **Impact × Effort (numeric thresholds)**, or any custom property pair (`boolean`, `threshold`, `option_bucket`). Dragging cards across quadrants atomically updates both Frontmatter properties in a single undoable transaction, with WIP limits and an **Unassigned Tray**.
+- **Side Peek Drawer**: Viewport-level Portal drawer for editing any note's Frontmatter properties inline, adding new properties, stepping through records (`Alt+↑/↓`), and previewing Markdown content without leaving your current note.
+
+---
+
+## Usage in Any Native Note
+
+Use Obsidian's Command Palette (`Ctrl/Cmd + P`) to insert a widget at your cursor:
+- `Gridline: Insert Table block in current note`
+- `Gridline: Insert 2×2 Priority Matrix (Eisenhower) in current note`
+- `Gridline: Insert 2×2 Matrix (Impact × Effort) in current note`
+
+Or write a concise ```` ```gridline ```` block directly in Markdown:
+
+### 2×2 Priority Matrix (Eisenhower)
 
 ````markdown
 ```gridline
-workspace: command-center
-view: view-matrix-eisenhower
-height: 540
-showToolbar: true
+type: matrix
+preset: eisenhower
+title: Weekly Priorities
+source:
+  folders: ["Projects"]
 ```
 ````
 
-### Inline Self-Contained View
+### Tasks Table
 
 ````markdown
 ```gridline
+type: table
+title: Project Tasks
+maxHeight: 420
 source:
-  folders: ["Projects/Gridline"]
   tags: ["task"]
-view:
-  type: matrix
-  title: "Sprint Priority Matrix"
-  xAxis:
-    propertyId: urgent
-    mode: boolean
-  yAxis:
-    propertyId: important
-    mode: boolean
 ```
 ````
 
@@ -63,7 +67,7 @@ npm install
 # Run unit & adapter tests (Vitest)
 npm test
 
-# Launch Browser Standalone Workbench (HMR + Mock Vault)
+# Launch Native Note Simulator in browser (HMR + Mock Vault)
 npm run dev
 
 # Build Obsidian plugin bundle (outputs main.js + styles.css)
@@ -83,11 +87,11 @@ npm run build:web
 
 ## Roadmap
 
-- **Phase 1 (Current MVP)**: Core query/schema/mutation engine, Optimistic UI + Echo Suppression, Table View, 2×2 Matrix View, Side Peek Drawer, full-page `ItemView` & ```` ```gridline ```` embeds.
-- **Phase 2**: Kanban Board (with Swimlanes), Calendar & Time-Blocking, Gantt Timeline with `depends_on` arrows, Formula properties.
-- **Phase 3**: Gallery / List / Feed / Form views, Charts & KPI Cards, Bento Command Center Dashboard, Obsidian native `BasesView` integration.
+- **Phase 1 (Current MVP)**: Core query/schema/mutation engine, Optimistic Frontmatter Sync, Inline Table & 2×2 Matrix widgets, Portal Side Peek Drawer, self-writing ```` ```gridline ```` YAML persistence.
+- **Phase 2**: Inline Kanban Board (with Swimlanes), Calendar & Time-Blocking widget, Gantt Timeline with `depends_on` arrows, Formula properties.
+- **Phase 3**: Gallery / List / Feed / Form widgets, Chart & KPI Cards, optional Obsidian native `BasesView` bridge.
 
-See [architecture.md](architecture.md) for detailed system architecture, data model contracts, and sync invariants.
+See [architecture.md](architecture.md) for the complete architectural specification.
 
 ## License
 

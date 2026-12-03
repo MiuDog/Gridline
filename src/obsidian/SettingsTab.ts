@@ -1,14 +1,15 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
+import type { ToolbarMode } from '@core/index';
 import type GridlinePlugin from './GridlinePlugin';
 
 export interface GridlineSettings {
-	workspaceDir: string;
-	defaultWorkspaceId: string;
+	defaultToolbar: ToolbarMode;
+	persistBlockChanges: boolean;
 }
 
 export const DEFAULT_GRIDLINE_SETTINGS: GridlineSettings = {
-	workspaceDir: '_gridline',
-	defaultWorkspaceId: 'command-center',
+	defaultToolbar: 'minimal',
+	persistBlockChanges: true,
 };
 
 export class GridlineSettingsTab extends PluginSettingTab {
@@ -24,28 +25,30 @@ export class GridlineSettingsTab extends PluginSettingTab {
 		containerEl.empty();
 
 		new Setting(containerEl)
-			.setName('Workspace config folder')
-			.setDesc('Vault folder where .gridline.json workspace configs are stored for cross-device sync.')
-			.addText((text) =>
-				text
-					.setPlaceholder('_gridline')
-					.setValue(this.plugin.settings.workspaceDir)
+			.setName('Default inline toolbar style')
+			.setDesc('Controls how the toolbar appears on ```gridline blocks unless overridden in YAML.')
+			.addDropdown((dd) =>
+				dd
+					.addOption('minimal', 'Minimal (recommended for notes)')
+					.addOption('full', 'Full')
+					.addOption('hidden', 'Hidden')
+					.setValue(this.plugin.settings.defaultToolbar)
 					.onChange(async (value) => {
-						this.plugin.settings.workspaceDir = value.trim() || '_gridline';
-						this.plugin.configStore.setWorkspaceDir(this.plugin.settings.workspaceDir);
+						this.plugin.settings.defaultToolbar = value as ToolbarMode;
 						await this.plugin.saveSettings();
 					}),
 			);
 
 		new Setting(containerEl)
-			.setName('Default workspace ID')
-			.setDesc('Workspace opened when launching Gridline from the ribbon or command palette.')
-			.addText((text) =>
-				text
-					.setPlaceholder('command-center')
-					.setValue(this.plugin.settings.defaultWorkspaceId)
+			.setName('Persist UI view adjustments to note')
+			.setDesc(
+				'Automatically write filter, sort, column width, and axis changes back into the ```gridline YAML block.',
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.persistBlockChanges)
 					.onChange(async (value) => {
-						this.plugin.settings.defaultWorkspaceId = value.trim() || 'command-center';
+						this.plugin.settings.persistBlockChanges = value;
 						await this.plugin.saveSettings();
 					}),
 			);

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
 import { Undo2, X } from 'lucide-react';
 import {
@@ -10,31 +11,33 @@ import {
 	type NotePreviewBridge,
 	type SelectOption,
 	type TableViewConfig,
+	type ToolbarMode,
 } from '@core/index';
 import type { WorkspaceStoreApi } from '@ui/store/createWorkspaceStore';
 import { ViewControlBar } from './ViewControlBar';
 import { TableView } from '@ui/views/table/TableView';
 import { MatrixView } from '@ui/views/matrix/MatrixView';
 import { SidePeekDrawer } from '@ui/sidepeek/SidePeekDrawer';
+import { getGridlinePortalContainer } from '@ui/components/portal';
 
 export interface GridlineShellProps {
 	store: WorkspaceStoreApi;
 	adapter: DataSourceAdapter;
 	previewBridge?: NotePreviewBridge;
-	showToolbar?: boolean;
-	embedded?: boolean;
+	toolbarMode?: ToolbarMode;
+	autoHeight?: boolean;
+	maxHeight?: number;
 	themeClass?: 'gl-theme-light' | 'gl-theme-dark';
-	headerExtra?: React.ReactNode;
 }
 
 export const GridlineShell: React.FC<GridlineShellProps> = ({
 	store,
 	adapter,
 	previewBridge,
-	showToolbar = true,
-	embedded = false,
+	toolbarMode = 'minimal',
+	autoHeight = true,
+	maxHeight,
 	themeClass,
-	headerExtra,
 }) => {
 	const config = useStore(store, (s) => s.config);
 	const rawRecords = useStore(store, (s) => s.rawRecords);
@@ -49,7 +52,9 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 	const undoLabel = useStore(store, (s) => s.undoLabel);
 	const redoLabel = useStore(store, (s) => s.redoLabel);
 
+	const shellRef = useRef<HTMLDivElement>(null);
 	const searchInputRef = useRef<HTMLInputElement>(null);
+	const portalContainer = typeof document !== 'undefined' ? getGridlinePortalContainer() : null;
 
 	const effectiveRecords = useMemo(
 		() => store.getState().getEffectiveRecords(),
@@ -96,9 +101,15 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 		[sidePeekRecordId, effectiveRecords],
 	);
 
-	// Global keyboard shortcuts inside Gridline workspace
+	// Scoped keyboard shortcuts: only fire on the focused inline block or open Side Peek
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
+			const activeEl = document.activeElement;
+			const isInsideThisBlock = Boolean(
+				shellRef.current && activeEl && shellRef.current.contains(activeEl),
+			);
+			if (!isInsideThisBlock && !sidePeekRecordId) return;
+
 			const target = e.target as HTMLElement | null;
 			const isInput =
 				target &&
@@ -117,7 +128,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 				return;
 			}
 
-			if (e.key === '/' && !isInput && !e.metaKey && !e.ctrlKey) {
+			if (e.key === '/' && isInsideThisBlock && !isInput && !e.metaKey && !e.ctrlKey) {
 				e.preventDefault();
 				searchInputRef.current?.focus();
 				return;
@@ -165,41 +176,14 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 
 	return (
 		<div
-			className={`gl-root relative flex h-full w-full flex-col overflow-hidden ${themeClass ?? ''} ${
-				embedded ? 'rounded-lg border' : ''
-			}`}
-			style={embedded ? { borderColor: 'var(--gl-border)' } : undefined}
+			ref={shellRef}
+			className={`gl-root gl-inline-block relative flex w-full flex-col overflow-hidden rounded-lg border ${
+				autoHeight ? '' : 'h-full'
+			} ${themeClass ?? ''}`}
+			style={{ borderColor: 'var(--gl-border)' }}
 		>
-			{/* Top Workspace Title Header (full-page workbench only) */}
-			{!embedded && (
-				<div
-					className="flex items-center justify-between gap-3 border-b px-4 py-2.5"
-					style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-bg)' }}
-				>
-					<div className="flex items-center gap-2.5">
-						<div
-							className="flex h-6 w-6 items-center justify-center rounded-md text-xs font-bold text-white"
-							style={{ backgroundColor: 'var(--gl-accent)' }}
-						>
-							G
-						</div>
-						<h1 className="m-0 text-[15px] font-semibold tracking-tight">{config.title}</h1>
-						<span
-							className="rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider"
-							style={{
-								backgroundColor: 'var(--gl-surface)',
-								color: 'var(--gl-text-muted)',
-							}}
-						>
-							Markdown SSOT
-						</span>
-					</div>
-					{headerExtra}
-				</div>
-			)}
-
-			{/* Unified View Control Bar */}
-			{showToolbar && (
+			{/* Quiet document-native inline toolbar */}
+			{toolbarMode !== 'hidden' && (
 				<ViewControlBar
 					views={config.views}
 					activeView={activeView}
@@ -211,7 +195,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					canRedo={canRedo}
 					undoLabel={undoLabel}
 					redoLabel={redoLabel}
-					compact={embedded}
+					compact={toolbarMode === 'minimal'}
 					searchInputRef={searchInputRef}
 					onSelectView={state.setActiveView}
 					onAddView={state.addView}
@@ -224,7 +208,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 				/>
 			)}
 
-			{/* Active View Surface */}
+			{/* Active Inline Widget Surface */}
 			{activeView.type === 'table' ? (
 				<TableView
 					records={queryResult.records}
@@ -232,6 +216,8 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					schemas={mergedSchema}
 					view={activeView as TableViewConfig}
 					selectedIds={selectedIds}
+					autoHeight={autoHeight}
+					maxHeight={maxHeight}
 					onToggleSelect={state.toggleSelectRecord}
 					onSetSelectedIds={state.setSelectedIds}
 					onOpenSidePeek={state.openSidePeek}
@@ -262,66 +248,72 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 				/>
 			)}
 
-			{/* Side Peek Drawer */}
-			{sidePeekRecord && (
-				<SidePeekDrawer
-					record={sidePeekRecord}
-					allRecords={effectiveRecords}
-					schemas={mergedSchema}
-					adapter={adapter}
-					previewBridge={previewBridge}
-					hasPrev={sidePeekIndex > 0}
-					hasNext={sidePeekIndex >= 0 && sidePeekIndex < queryResult.records.length - 1}
-					onPrev={() => {
-						if (sidePeekIndex > 0) {
-							state.openSidePeek(queryResult.records[sidePeekIndex - 1].id);
-						}
-					}}
-					onNext={() => {
-						if (sidePeekIndex >= 0 && sidePeekIndex < queryResult.records.length - 1) {
-							state.openSidePeek(queryResult.records[sidePeekIndex + 1].id);
-						}
-					}}
-					onClose={() => state.openSidePeek(null)}
-					onRename={(id, title) => void state.renameRecord(id, title)}
-					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
-					onDelete={(id) => void state.deleteRecords([id])}
-					onAddSelectOption={handleAddSelectOption}
-					onAddCustomProperty={state.addCustomProperty}
-				/>
-			)}
+			{/* Portal-rendered Side Peek Drawer (never clipped by Obsidian note containers) */}
+			{sidePeekRecord &&
+				portalContainer &&
+				createPortal(
+					<SidePeekDrawer
+						record={sidePeekRecord}
+						allRecords={effectiveRecords}
+						schemas={mergedSchema}
+						adapter={adapter}
+						previewBridge={previewBridge}
+						hasPrev={sidePeekIndex > 0}
+						hasNext={sidePeekIndex >= 0 && sidePeekIndex < queryResult.records.length - 1}
+						onPrev={() => {
+							if (sidePeekIndex > 0) {
+								state.openSidePeek(queryResult.records[sidePeekIndex - 1].id);
+							}
+						}}
+						onNext={() => {
+							if (sidePeekIndex >= 0 && sidePeekIndex < queryResult.records.length - 1) {
+								state.openSidePeek(queryResult.records[sidePeekIndex + 1].id);
+							}
+						}}
+						onClose={() => state.openSidePeek(null)}
+						onRename={(id, title) => void state.renameRecord(id, title)}
+						onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
+						onDelete={(id) => void state.deleteRecords([id])}
+						onAddSelectOption={handleAddSelectOption}
+						onAddCustomProperty={state.addCustomProperty}
+					/>,
+					portalContainer,
+				)}
 
-			{/* Toast Feedback with Instant Undo */}
-			{toast && (
-				<div
-					className="gl-popover fixed bottom-4 right-4 z-50 flex items-center gap-2.5 px-3 py-2 text-xs"
-					style={
-						toast.kind === 'error'
-							? { borderColor: 'var(--gl-tag-red-fg)', color: 'var(--gl-tag-red-fg)' }
-							: undefined
-					}
-				>
-					<span>{toast.text}</span>
-					{toast.canUndo && (
+			{/* Portal-rendered Toast Feedback with Instant Undo */}
+			{toast &&
+				portalContainer &&
+				createPortal(
+					<div
+						className="gl-popover fixed bottom-4 right-4 z-50 flex items-center gap-2.5 px-3 py-2 text-xs"
+						style={
+							toast.kind === 'error'
+								? { borderColor: 'var(--gl-tag-red-fg)', color: 'var(--gl-tag-red-fg)' }
+								: undefined
+						}
+					>
+						<span>{toast.text}</span>
+						{toast.canUndo && (
+							<button
+								type="button"
+								onClick={() => void state.undo()}
+								className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold hover:bg-[var(--gl-surface-hover)]"
+								style={{ color: 'var(--gl-accent)' }}
+							>
+								<Undo2 className="h-3 w-3" />
+								Undo
+							</button>
+						)}
 						<button
 							type="button"
-							onClick={() => void state.undo()}
-							className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold hover:bg-[var(--gl-surface-hover)]"
-							style={{ color: 'var(--gl-accent)' }}
+							onClick={state.dismissToast}
+							className="rounded p-0.5 hover:bg-[var(--gl-surface-hover)]"
 						>
-							<Undo2 className="h-3 w-3" />
-							Undo
+							<X className="h-3 w-3" />
 						</button>
-					)}
-					<button
-						type="button"
-						onClick={state.dismissToast}
-						className="rounded p-0.5 hover:bg-[var(--gl-surface-hover)]"
-					>
-						<X className="h-3 w-3" />
-					</button>
-				</div>
-			)}
+					</div>,
+					portalContainer,
+				)}
 		</div>
 	);
 };

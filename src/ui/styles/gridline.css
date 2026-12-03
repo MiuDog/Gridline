@@ -233,8 +233,11 @@ body.is-mobile .gl-root .gl-touch-target {
 	min-height: 44px;
 }
 
-/* Obsidian ItemView container full-bleed helper */
-.workspace-leaf-content[data-type="gridline-workbench"] .view-content {
-	padding: 0;
-	overflow: hidden;
+/* Inline native-note block framing */
+.gl-inline-block {
+	margin: 0.5rem 0;
+}
+
+.gl-embed-container {
+	width: 100%;
 }

@@ -3,7 +3,7 @@
 	"name": "Gridline",
 	"version": "0.1.0",
 	"minAppVersion": "1.6.0",
-	"description": "Multi-view productivity workspace for Obsidian — Table, 2x2 Matrix, and unified Markdown Frontmatter sync.",
+	"description": "Inline interactive productivity widgets (Table, 2x2 Matrix, Side Peek) for native Obsidian Markdown notes.",
 	"author": "MiuDog",
 	"authorUrl": "https://github.com/MiuDog",
 	"isDesktopOnly": false

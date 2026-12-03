@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
 	draggable,
 	dropTargetForElements,
@@ -51,6 +51,7 @@ const QUADRANT_KEYS: QuadrantKey[] = [
 ];
 
 interface MatrixCardProps {
+	instanceId: string;
 	record: RecordItem;
 	cardSchemas: PropertySchema[];
 	view: MatrixViewConfig;
@@ -59,6 +60,7 @@ interface MatrixCardProps {
 }
 
 const MatrixCard: React.FC<MatrixCardProps> = ({
+	instanceId,
 	record,
 	cardSchemas,
 	view,
@@ -76,13 +78,14 @@ const MatrixCard: React.FC<MatrixCardProps> = ({
 			element: el,
 			getInitialData: () => ({
 				kind: 'gridline-matrix-card',
+				instanceId,
 				recordId: record.id,
 				recordName: record.name,
 			}),
 			onDragStart: () => setDragging(true),
 			onDrop: () => setDragging(false),
 		});
-	}, [record.id, record.name]);
+	}, [instanceId, record.id, record.name]);
 
 	return (
 		<div
@@ -236,6 +239,7 @@ const MatrixCard: React.FC<MatrixCardProps> = ({
 };
 
 interface QuadrantPanelProps {
+	instanceId: string;
 	quadrantKey: QuadrantKey;
 	view: MatrixViewConfig;
 	records: RecordItem[];
@@ -246,6 +250,7 @@ interface QuadrantPanelProps {
 }
 
 const QuadrantPanel: React.FC<QuadrantPanelProps> = ({
+	instanceId,
 	quadrantKey,
 	view,
 	records,
@@ -264,13 +269,14 @@ const QuadrantPanel: React.FC<QuadrantPanelProps> = ({
 		if (!el) return;
 		return dropTargetForElements({
 			element: el,
-			getData: () => ({ kind: 'gridline-matrix-quadrant', quadrantKey }),
-			canDrop: ({ source }) => source.data.kind === 'gridline-matrix-card',
+			getData: () => ({ kind: 'gridline-matrix-quadrant', instanceId, quadrantKey }),
+			canDrop: ({ source }) =>
+				source.data.kind === 'gridline-matrix-card' && source.data.instanceId === instanceId,
 			onDragEnter: () => setIsOver(true),
 			onDragLeave: () => setIsOver(false),
 			onDrop: () => setIsOver(false),
 		});
-	}, [quadrantKey]);
+	}, [instanceId, quadrantKey]);
 
 	return (
 		<div
@@ -334,6 +340,7 @@ const QuadrantPanel: React.FC<QuadrantPanelProps> = ({
 					records.map((rec) => (
 						<MatrixCard
 							key={rec.id}
+							instanceId={instanceId}
 							record={rec}
 							cardSchemas={cardSchemas}
 							view={view}
@@ -356,6 +363,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({
 	onCreateRecord,
 	onUpdateView,
 }) => {
+	const instanceId = useId();
 	const schemaMap = useMemo(() => new Map(schemas.map((s) => [s.id, s])), [schemas]);
 	const [trayOpen, setTrayOpen] = useState(view.showUnassignedTray);
 	const portalContainer = typeof document !== 'undefined' ? getGridlinePortalContainer() : undefined;
@@ -382,9 +390,20 @@ export const MatrixView: React.FC<MatrixViewProps> = ({
 	useEffect(() => {
 		return monitorForElements({
 			onDrop({ source, location }) {
-				if (source.data.kind !== 'gridline-matrix-card') return;
+				if (
+					source.data.kind !== 'gridline-matrix-card' ||
+					source.data.instanceId !== instanceId
+				) {
+					return;
+				}
 				const target = location.current.dropTargets[0];
-				if (!target || target.data.kind !== 'gridline-matrix-quadrant') return;
+				if (
+					!target ||
+					target.data.kind !== 'gridline-matrix-quadrant' ||
+					target.data.instanceId !== instanceId
+				) {
+					return;
+				}
 				const recordId = String(source.data.recordId);
 				const quadrantKey = target.data.quadrantKey as QuadrantKey;
 				moveRecordToQuadrant(recordId, quadrantKey);
@@ -618,6 +637,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({
 						</div>
 						<div className="grid flex-1 grid-cols-1 gap-3 md:grid-cols-2">
 							<QuadrantPanel
+								instanceId={instanceId}
 								quadrantKey="q2_lowX_highY"
 								view={view}
 								records={quadrants.q2_lowX_highY}
@@ -627,6 +647,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({
 								onQuickAdd={handleQuickAdd}
 							/>
 							<QuadrantPanel
+								instanceId={instanceId}
 								quadrantKey="q1_highX_highY"
 								view={view}
 								records={quadrants.q1_highX_highY}
@@ -654,6 +675,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({
 						</div>
 						<div className="grid flex-1 grid-cols-1 gap-3 md:grid-cols-2">
 							<QuadrantPanel
+								instanceId={instanceId}
 								quadrantKey="q4_lowX_lowY"
 								view={view}
 								records={quadrants.q4_lowX_lowY}
@@ -663,6 +685,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({
 								onQuickAdd={handleQuickAdd}
 							/>
 							<QuadrantPanel
+								instanceId={instanceId}
 								quadrantKey="q3_highX_lowY"
 								view={view}
 								records={quadrants.q3_highX_lowY}
@@ -712,6 +735,7 @@ export const MatrixView: React.FC<MatrixViewProps> = ({
 								unassigned.map((rec) => (
 									<MatrixCard
 										key={rec.id}
+										instanceId={instanceId}
 										record={rec}
 										cardSchemas={cardSchemas}
 										view={view}
