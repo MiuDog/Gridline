@@ -3,17 +3,16 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 
 /* ==========================================================================
-   Gridline Scoped Design Tokens & Host Theme Bridge
+   Gridline Scoped Design Tokens & Flat Theme-Safe Controls
    Zero global preflight pollution — strictly scoped inside .gl-root
    ========================================================================== */
 
 .gl-root {
-	/* Obsidian host bridge with Notion/Linear-grade light fallback */
 	--gl-bg: var(--background-primary, #ffffff);
 	--gl-surface: var(--background-secondary, #f7f7f5);
 	--gl-surface-elevated: var(--background-primary-alt, #ffffff);
-	--gl-surface-hover: var(--background-modifier-hover, #efefec);
-	--gl-surface-active: var(--background-modifier-active-hover, #e7e7e3);
+	--gl-surface-hover: var(--background-modifier-hover, rgba(0, 0, 0, 0.045));
+	--gl-surface-active: var(--background-modifier-active-hover, rgba(0, 0, 0, 0.08));
 	--gl-border: var(--background-modifier-border, #e6e6e3);
 	--gl-border-strong: var(--background-modifier-border-hover, #d3d3ce);
 	--gl-text: var(--text-normal, #2f2e2b);
@@ -21,7 +20,8 @@
 	--gl-text-faint: var(--text-faint, #9e9d99);
 	--gl-accent: var(--interactive-accent, #2383e2);
 	--gl-accent-hover: var(--interactive-accent-hover, #1a6ec4);
-	--gl-accent-soft: color-mix(in srgb, var(--gl-accent) 12%, transparent);
+	--gl-accent-soft: color-mix(in srgb, var(--gl-accent) 14%, transparent);
+	--gl-accent-border: color-mix(in srgb, var(--gl-accent) 34%, transparent);
 	--gl-shadow-sm: 0 1px 2px rgba(15, 15, 15, 0.06);
 	--gl-shadow-md: 0 6px 20px rgba(15, 15, 15, 0.12), 0 0 0 1px var(--gl-border);
 	--gl-shadow-drawer: -8px 0 28px rgba(15, 15, 15, 0.12);
@@ -54,19 +54,17 @@
 	font-size: 13.5px;
 	line-height: 1.45;
 	color: var(--gl-text);
-	background-color: var(--gl-bg);
 	box-sizing: border-box;
 	-webkit-font-smoothing: antialiased;
 }
 
-/* Dark theme tokens (triggered by Obsidian body.theme-dark or standalone .gl-theme-dark) */
 body.theme-dark .gl-root,
 .gl-root.gl-theme-dark {
 	--gl-bg: var(--background-primary, #191919);
 	--gl-surface: var(--background-secondary, #202020);
 	--gl-surface-elevated: var(--background-primary-alt, #252525);
-	--gl-surface-hover: var(--background-modifier-hover, #2b2b2b);
-	--gl-surface-active: var(--background-modifier-active-hover, #333333);
+	--gl-surface-hover: var(--background-modifier-hover, rgba(255, 255, 255, 0.06));
+	--gl-surface-active: var(--background-modifier-active-hover, rgba(255, 255, 255, 0.11));
 	--gl-border: var(--background-modifier-border, #2f2f2f);
 	--gl-border-strong: var(--background-modifier-border-hover, #424242);
 	--gl-text: var(--text-normal, #ebebea);
@@ -105,7 +103,6 @@ body.theme-dark .gl-root,
 		box-sizing: border-box;
 	}
 
-	.gl-root button,
 	.gl-root input,
 	.gl-root select,
 	.gl-root textarea {
@@ -113,21 +110,193 @@ body.theme-dark .gl-root,
 		font-size: inherit;
 		color: inherit;
 	}
-
-	.gl-root button {
-		background: transparent;
-		border: none;
-		cursor: pointer;
-		padding: 0;
-		box-shadow: none;
-	}
-
-	.gl-root button:disabled {
-		opacity: 0.45;
-		cursor: not-allowed;
-	}
 }
 
+/* ==========================================================================
+   Unlayered Flat Controls — Guaranteed immune to Obsidian theme 3D `button` CSS
+   (e.g., MicroStereo's relief shadows, height, and padding on native <button>)
+   ========================================================================== */
+
+.gl-root .gl-flat,
+.gl-root button.gl-flat {
+	appearance: none;
+	-webkit-appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: var(--gl-radius-sm);
+	box-shadow: none;
+	min-height: 0;
+	height: auto;
+	padding: 3px 7px;
+	margin: 0;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.35;
+	color: var(--gl-text-muted);
+	cursor: pointer;
+	user-select: none;
+	transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.gl-root .gl-flat:hover,
+.gl-root button.gl-flat:hover {
+	background: var(--gl-surface-hover);
+	color: var(--gl-text);
+	box-shadow: none;
+}
+
+.gl-root .gl-flat[data-active="true"],
+.gl-root button.gl-flat[data-active="true"] {
+	background: var(--gl-accent-soft);
+	color: var(--gl-accent);
+}
+
+.gl-root .gl-flat-icon,
+.gl-root button.gl-flat-icon {
+	appearance: none;
+	-webkit-appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	min-width: 24px;
+	min-height: 24px;
+	padding: 0;
+	margin: 0;
+	background: transparent;
+	border: none;
+	border-radius: var(--gl-radius-sm);
+	box-shadow: none;
+	color: var(--gl-text-muted);
+	cursor: pointer;
+	transition: background-color 120ms ease, color 120ms ease;
+}
+
+.gl-root .gl-flat-icon:hover,
+.gl-root button.gl-flat-icon:hover {
+	background: var(--gl-surface-hover);
+	color: var(--gl-text);
+	box-shadow: none;
+}
+
+.gl-root .gl-flat-icon[aria-disabled="true"],
+.gl-root button.gl-flat-icon:disabled {
+	opacity: 0.35;
+	pointer-events: none;
+}
+
+/* Flat high-contrast primary "+ New" action (safe on ANY accent color, including light/white) */
+.gl-root .gl-flat-accent,
+.gl-root button.gl-flat-accent {
+	appearance: none;
+	-webkit-appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 9px;
+	min-height: 0;
+	height: 24px;
+	margin: 0;
+	background: var(--gl-accent-soft);
+	border: 1px solid var(--gl-accent-border);
+	border-radius: var(--gl-radius-sm);
+	box-shadow: none;
+	color: var(--gl-accent);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1;
+	cursor: pointer;
+	transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.gl-root .gl-flat-accent:hover,
+.gl-root button.gl-flat-accent:hover {
+	background: color-mix(in srgb, var(--gl-accent) 22%, transparent);
+	box-shadow: none;
+}
+
+/* Flat table cell trigger — never inherits 3D button styling */
+.gl-root .gl-cell-trigger {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px;
+	width: 100%;
+	min-height: 24px;
+	padding: 2px 5px;
+	border-radius: 4px;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+	transition: background-color 100ms ease;
+}
+
+.gl-root .gl-cell-trigger:hover {
+	background: var(--gl-surface-hover);
+}
+
+/* Flat menu item inside Popovers / Dropdowns */
+.gl-root .gl-menu-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	padding: 5px 8px;
+	border-radius: 4px;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	font-size: 12px;
+	color: var(--gl-text);
+	text-align: left;
+	cursor: pointer;
+}
+
+.gl-root .gl-menu-item:hover {
+	background: var(--gl-surface-hover);
+}
+
+/* Hover-only outer border aligned exactly to widget bounds */
+.gl-inline-block {
+	width: 100%;
+	margin: 0.4rem 0;
+	border: 1px solid transparent;
+	border-radius: var(--gl-radius-md);
+	background: transparent;
+	transition: border-color 150ms ease;
+}
+
+.gl-inline-block:hover,
+.gl-inline-block:focus-within {
+	border-color: var(--gl-border);
+}
+
+.gl-embed-container {
+	width: 100%;
+}
+
+/* Native Obsidian wikilink inside plain-text items */
+.gl-root .gl-wikilink {
+	color: var(--gl-accent);
+	text-decoration: underline;
+	text-decoration-style: dotted;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+.gl-root .gl-wikilink:hover {
+	text-decoration-style: solid;
+}
+
+/* Portal root */
 .gl-portal-root {
 	position: fixed;
 	inset: 0;
@@ -140,10 +309,9 @@ body.theme-dark .gl-root,
 	pointer-events: auto;
 }
 
-/* Custom hairline scrollbars inside Gridline */
 .gl-root ::-webkit-scrollbar {
-	width: 7px;
-	height: 7px;
+	width: 6px;
+	height: 6px;
 }
 
 .gl-root ::-webkit-scrollbar-track {
@@ -155,11 +323,6 @@ body.theme-dark .gl-root,
 	border-radius: 999px;
 }
 
-.gl-root ::-webkit-scrollbar-thumb:hover {
-	background: var(--gl-text-faint);
-}
-
-/* Popover panel surface */
 .gl-popover {
 	background: var(--gl-surface-elevated);
 	border: 1px solid var(--gl-border);
@@ -196,9 +359,8 @@ body.theme-dark .gl-root,
 .gl-badge-pink { background: var(--gl-tag-pink-bg); color: var(--gl-tag-pink-fg); }
 .gl-badge-red { background: var(--gl-tag-red-bg); color: var(--gl-tag-red-fg); }
 
-/* Table structural polish */
 .gl-table-cell-focus {
-	box-shadow: inset 0 0 0 2px var(--gl-accent);
+	box-shadow: inset 0 0 0 1.5px var(--gl-accent);
 	border-radius: 2px;
 }
 
@@ -213,31 +375,27 @@ body.theme-dark .gl-root,
 	position: sticky;
 	left: 0;
 	z-index: 4;
-	background: var(--gl-surface);
+	background: var(--gl-bg);
 }
 
-/* Matrix drop target feedback */
-.gl-quadrant-drop-active {
-	outline: 2px dashed var(--gl-accent);
-	outline-offset: -3px;
-	background-color: var(--gl-accent-soft) !important;
+/* Mathematical Cartesian Coordinate Grid background */
+.gl-coord-plane {
+	position: relative;
+	background-color: transparent;
+	background-image:
+		linear-gradient(to right, color-mix(in srgb, var(--gl-border) 55%, transparent) 1px, transparent 1px),
+		linear-gradient(to bottom, color-mix(in srgb, var(--gl-border) 55%, transparent) 1px, transparent 1px);
+	background-size: 24px 24px;
+	background-position: center center;
 }
 
-.gl-card-dragging {
-	opacity: 0.45;
-	transform: scale(0.98);
+/* Calendar cell drop highlight */
+.gl-cal-drop-active {
+	outline: 1.5px dashed var(--gl-accent);
+	outline-offset: -2px;
+	background: var(--gl-accent-soft) !important;
 }
 
-/* Touch targets on Obsidian mobile */
 body.is-mobile .gl-root .gl-touch-target {
-	min-height: 44px;
-}
-
-/* Inline native-note block framing */
-.gl-inline-block {
-	margin: 0.5rem 0;
-}
-
-.gl-embed-container {
-	width: 100%;
+	min-height: 40px;
 }

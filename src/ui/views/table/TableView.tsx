@@ -10,7 +10,6 @@ import * as Popover from '@radix-ui/react-popover';
 import {
 	ChevronDown,
 	ChevronRight,
-	FileText,
 	PanelRightOpen,
 	Plus,
 	Trash2,
@@ -19,6 +18,7 @@ import {
 	computeAggregation,
 	groupRecords,
 	type AggregationType,
+	type NotePreviewBridge,
 	type PropertyPatch,
 	type PropertySchema,
 	type RecordItem,
@@ -26,6 +26,7 @@ import {
 	type TableViewConfig,
 } from '@core/index';
 import { InlinePropertyEditor } from '@ui/editors/InlinePropertyEditors';
+import { RichWikilinkText } from '@ui/components/RichWikilinkText';
 import { getGridlinePortalContainer } from '@ui/components/portal';
 
 export interface TableViewProps {
@@ -36,9 +37,11 @@ export interface TableViewProps {
 	selectedIds: string[];
 	autoHeight?: boolean;
 	maxHeight?: number;
+	previewBridge?: NotePreviewBridge;
 	onToggleSelect(recordId: string): void;
 	onSetSelectedIds(ids: string[]): void;
 	onOpenSidePeek(recordId: string): void;
+	onRenameRecord(recordId: string, newTitle: string): void;
 	onPatchRecord(recordId: string, patch: PropertyPatch, label?: string): void;
 	onBatchPatch(items: Array<{ recordId: string; patch: PropertyPatch }>, label?: string): void;
 	onDeleteRecords(recordIds: string[]): void;
@@ -49,11 +52,11 @@ export interface TableViewProps {
 
 const AGGREGATION_OPTIONS: Array<{ value: AggregationType; label: string }> = [
 	{ value: 'none', label: 'None' },
-	{ value: 'count', label: 'Count all' },
-	{ value: 'count_not_empty', label: 'Count filled' },
-	{ value: 'count_empty', label: 'Count empty' },
+	{ value: 'count', label: 'Count' },
+	{ value: 'count_not_empty', label: 'Filled' },
+	{ value: 'count_empty', label: 'Empty' },
 	{ value: 'sum', label: 'Sum' },
-	{ value: 'avg', label: 'Average' },
+	{ value: 'avg', label: 'Avg' },
 	{ value: 'min', label: 'Min' },
 	{ value: 'max', label: 'Max' },
 	{ value: 'percent_checked', label: '% Checked' },
@@ -67,9 +70,11 @@ export const TableView: React.FC<TableViewProps> = ({
 	selectedIds,
 	autoHeight = true,
 	maxHeight,
+	previewBridge,
 	onToggleSelect,
 	onSetSelectedIds,
 	onOpenSidePeek,
+	onRenameRecord,
 	onPatchRecord,
 	onBatchPatch,
 	onDeleteRecords,
@@ -80,6 +85,8 @@ export const TableView: React.FC<TableViewProps> = ({
 	const schemaMap = useMemo(() => new Map(schemas.map((s) => [s.id, s])), [schemas]);
 	const [focusCoord, setFocusCoord] = useState<{ row: number; col: number } | null>(null);
 	const [editingCoord, setEditingCoord] = useState<{ row: number; col: number } | null>(null);
+	const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
+	const [titleDraft, setTitleDraft] = useState('');
 	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
 		() => new Set(view.groupBy?.collapsedKeys ?? []),
 	);
@@ -91,10 +98,10 @@ export const TableView: React.FC<TableViewProps> = ({
 			.filter((c) => c.visible && schemaMap.has(c.propertyId))
 			.map((c) => ({ config: c, schema: schemaMap.get(c.propertyId)! }));
 		if (configured.length > 0) return configured;
-		return schemas.map((s) => ({
+		return schemas.slice(0, 4).map((s) => ({
 			config: {
 				propertyId: s.id,
-				width: s.id === 'title' ? 260 : 132,
+				width: s.id === 'title' ? 280 : 120,
 				visible: true,
 				aggregation: 'none' as AggregationType,
 			},
@@ -107,7 +114,6 @@ export const TableView: React.FC<TableViewProps> = ({
 		[records, view.groupBy, schemaMap],
 	);
 
-	// Flatten visible rows for keyboard navigation & virtualization
 	type FlatRow =
 		| { kind: 'group'; key: string; label: string; count: number }
 		| { kind: 'record'; record: RecordItem; flatIndex: number };
@@ -142,7 +148,7 @@ export const TableView: React.FC<TableViewProps> = ({
 	const rowVirtualizer = useVirtualizer({
 		count: flatRows.length,
 		getScrollElement: () => scrollContainerRef.current,
-		estimateSize: (index) => (flatRows[index]?.kind === 'group' ? 34 : 38),
+		estimateSize: (index) => (flatRows[index]?.kind === 'group' ? 32 : 34),
 		overscan: 12,
 		enabled: shouldVirtualize,
 	});
@@ -171,7 +177,6 @@ export const TableView: React.FC<TableViewProps> = ({
 		[onUpdateView],
 	);
 
-	// TanStack Table column model
 	const tableColumns = useMemo<ColumnDef<RecordItem>[]>(() => {
 		return visibleColumns.map(({ config, schema }) => ({
 			id: schema.id,
@@ -191,11 +196,9 @@ export const TableView: React.FC<TableViewProps> = ({
 		flatRecordsOnly.length > 0 && flatRecordsOnly.every((r) => selectedIds.includes(r.id));
 
 	const handleGridKeyDown = (e: React.KeyboardEvent) => {
-		if (!focusCoord) return;
+		if (!focusCoord || editingTitleId) return;
 		if (editingCoord) {
-			if (e.key === 'Escape') {
-				setEditingCoord(null);
-			}
+			if (e.key === 'Escape') setEditingCoord(null);
 			return;
 		}
 		const maxRow = flatRecordsOnly.length - 1;
@@ -217,7 +220,8 @@ export const TableView: React.FC<TableViewProps> = ({
 			const colSchema = visibleColumns[focusCoord.col]?.schema;
 			const rec = flatRecordsOnly[focusCoord.row];
 			if (colSchema?.type === 'title' && rec) {
-				onOpenSidePeek(rec.id);
+				setEditingTitleId(rec.id);
+				setTitleDraft(rec.name);
 			} else {
 				setEditingCoord(focusCoord);
 			}
@@ -229,9 +233,6 @@ export const TableView: React.FC<TableViewProps> = ({
 			setFocusCoord(null);
 		}
 	};
-
-	const totalTableWidth =
-		40 + visibleColumns.reduce((sum, c) => sum + c.config.width, 0);
 
 	const virtualItems = shouldVirtualize
 		? rowVirtualizer.getVirtualItems()
@@ -252,33 +253,22 @@ export const TableView: React.FC<TableViewProps> = ({
 		>
 			<div
 				ref={scrollContainerRef}
-				className="min-h-0 flex-1 overflow-auto"
-				style={
-					shouldVirtualize && autoHeight
-						? { maxHeight: maxHeight ?? 520 }
-						: undefined
-				}
+				className="min-h-0 w-full flex-1 overflow-x-auto overflow-y-auto"
+				style={shouldVirtualize && autoHeight ? { maxHeight: maxHeight ?? 480 } : undefined}
 			>
-				<table
-					className="border-collapse text-left"
-					style={{ width: Math.max(totalTableWidth, 640), tableLayout: 'fixed' }}
-				>
+				<table className="w-full border-collapse text-left" style={{ tableLayout: 'fixed' }}>
 					<thead>
 						{table.getHeaderGroups().map((hg) => (
 							<tr
 								key={hg.id}
 								className="sticky top-0 z-10 border-b text-[11.5px] font-medium"
 								style={{
-									backgroundColor: 'var(--gl-surface)',
+									backgroundColor: 'var(--gl-bg)',
 									borderColor: 'var(--gl-border)',
 									color: 'var(--gl-text-muted)',
 								}}
 							>
-								{/* Checkbox header */}
-								<th
-									className="border-r px-2 py-2 text-center"
-									style={{ width: 40, borderColor: 'var(--gl-border)' }}
-								>
+								<th className="px-2 py-1.5 text-center" style={{ width: 32 }}>
 									<input
 										type="checkbox"
 										checked={allSelected}
@@ -296,20 +286,18 @@ export const TableView: React.FC<TableViewProps> = ({
 									return (
 										<th
 											key={header.id}
-											className={`relative select-none border-r px-2.5 py-2 font-medium ${
+											className={`relative select-none border-l px-2.5 py-1.5 font-medium ${
 												isSticky ? 'gl-sticky-col-header' : ''
 											}`}
 											style={{
-												width: colMeta.config.width,
+												width: colIdx === 0 ? undefined : colMeta.config.width,
+												minWidth: colMeta.config.width,
 												borderColor: 'var(--gl-border)',
 											}}
 										>
-											<div className="flex items-center justify-between gap-1 truncate">
-												<span className="truncate">
-													{flexRender(header.column.columnDef.header, header.getContext())}
-												</span>
-											</div>
-											{/* Column Resize Handle */}
+											<span className="block truncate">
+												{flexRender(header.column.columnDef.header, header.getContext())}
+											</span>
 											<div
 												onMouseDown={(e) =>
 													handleStartResize(colMeta.schema.id, colMeta.config.width, e)
@@ -334,10 +322,11 @@ export const TableView: React.FC<TableViewProps> = ({
 							<tr>
 								<td
 									colSpan={visibleColumns.length + 1}
-									className="py-12 text-center text-xs"
+									className="py-8 text-center text-xs"
 									style={{ color: 'var(--gl-text-muted)' }}
 								>
-									No matching records. Adjust filters or click <strong>+ New</strong> to create one.
+									Empty table. Click <strong>+ New</strong> to add a plain-text item (use{' '}
+									<code>[[Note]]</code> to reference Obsidian notes).
 								</td>
 							</tr>
 						) : (
@@ -354,9 +343,10 @@ export const TableView: React.FC<TableViewProps> = ({
 												borderColor: 'var(--gl-border)',
 											}}
 										>
-											<td colSpan={visibleColumns.length + 1} className="px-2.5 py-1.5">
-												<button
-													type="button"
+											<td colSpan={visibleColumns.length + 1} className="px-2.5 py-1">
+												<div
+													role="button"
+													tabIndex={0}
 													onClick={() => {
 														setCollapsedGroups((prev) => {
 															const next = new Set(prev);
@@ -365,7 +355,8 @@ export const TableView: React.FC<TableViewProps> = ({
 															return next;
 														});
 													}}
-													className="inline-flex items-center gap-1.5 text-xs font-semibold"
+													className="gl-flat font-semibold"
+													style={{ color: 'var(--gl-text)' }}
 												>
 													{isCollapsed ? (
 														<ChevronRight className="h-3.5 w-3.5" />
@@ -373,16 +364,8 @@ export const TableView: React.FC<TableViewProps> = ({
 														<ChevronDown className="h-3.5 w-3.5" />
 													)}
 													<span>{row.label}</span>
-													<span
-														className="rounded-full px-1.5 py-0.5 text-[10px] tabular-nums"
-														style={{
-															backgroundColor: 'var(--gl-surface-hover)',
-															color: 'var(--gl-text-muted)',
-														}}
-													>
-														{row.count}
-													</span>
-												</button>
+													<span className="text-[11px] opacity-60">{row.count}</span>
+												</div>
 											</td>
 										</tr>
 									);
@@ -390,6 +373,8 @@ export const TableView: React.FC<TableViewProps> = ({
 
 								const { record, flatIndex } = row;
 								const isSelected = selectedIds.includes(record.id);
+								const isEditingTitle = editingTitleId === record.id;
+
 								return (
 									<tr
 										key={record.id}
@@ -399,10 +384,7 @@ export const TableView: React.FC<TableViewProps> = ({
 											backgroundColor: isSelected ? 'var(--gl-accent-soft)' : undefined,
 										}}
 									>
-										<td
-											className="border-r px-2 py-1.5 text-center"
-											style={{ borderColor: 'var(--gl-border)' }}
-										>
+										<td className="px-2 py-1 text-center">
 											<input
 												type="checkbox"
 												checked={isSelected}
@@ -423,49 +405,75 @@ export const TableView: React.FC<TableViewProps> = ({
 												<td
 													key={schema.id}
 													onClick={() => setFocusCoord({ row: flatIndex, col: colIdx })}
-													className={`border-r px-2 py-1 align-middle ${
-														isSticky ? 'gl-sticky-col group-hover:bg-[var(--gl-surface-hover)]' : ''
+													className={`border-l px-1.5 py-1 align-middle ${
+														isSticky ? 'gl-sticky-col' : ''
 													} ${isFocused ? 'gl-table-cell-focus' : ''}`}
 													style={{
-														width: config.width,
+														width: colIdx === 0 ? undefined : config.width,
 														borderColor: 'var(--gl-border)',
 														backgroundColor:
 															isSticky && isSelected ? 'var(--gl-accent-soft)' : undefined,
 													}}
 												>
 													{schema.type === 'title' ? (
-														<div className="flex items-center justify-between gap-1.5">
-															<button
-																type="button"
-																onClick={(e) => {
-																	e.stopPropagation();
-																	onOpenSidePeek(record.id);
+														isEditingTitle ? (
+															<input
+																type="text"
+																value={titleDraft}
+																onChange={(e) => setTitleDraft(e.target.value)}
+																onBlur={() => {
+																	setEditingTitleId(null);
+																	if (titleDraft.trim() && titleDraft.trim() !== record.name) {
+																		onRenameRecord(record.id, titleDraft.trim());
+																	}
 																}}
-																className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-medium hover:underline"
-															>
-																<FileText
-																	className="h-3.5 w-3.5 shrink-0"
-																	style={{ color: 'var(--gl-text-faint)' }}
-																/>
-																<span className="truncate text-[13px]">{record.name}</span>
-															</button>
-															<button
-																type="button"
-																onClick={(e) => {
-																	e.stopPropagation();
-																	onOpenSidePeek(record.id);
+																onKeyDown={(e) => {
+																	if (e.key === 'Enter') {
+																		e.preventDefault();
+																		setEditingTitleId(null);
+																		if (titleDraft.trim() && titleDraft.trim() !== record.name) {
+																			onRenameRecord(record.id, titleDraft.trim());
+																		}
+																	} else if (e.key === 'Escape') {
+																		setEditingTitleId(null);
+																	}
 																}}
-																className="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide opacity-0 transition-opacity hover:bg-[var(--gl-surface-active)] group-hover:opacity-100"
+																className="w-full rounded border px-1.5 py-0.5 text-[13px] outline-none"
 																style={{
-																	borderColor: 'var(--gl-border)',
-																	backgroundColor: 'var(--gl-surface-elevated)',
-																	color: 'var(--gl-text-muted)',
+																	borderColor: 'var(--gl-accent)',
+																	backgroundColor: 'var(--gl-bg)',
 																}}
+																autoFocus
+															/>
+														) : (
+															<div
+																onDoubleClick={() => {
+																	setEditingTitleId(record.id);
+																	setTitleDraft(record.name);
+																}}
+																className="flex items-center justify-between gap-1.5 px-1"
 															>
-																<PanelRightOpen className="h-2.5 w-2.5" />
-																OPEN
-															</button>
-														</div>
+																<div className="min-w-0 flex-1 truncate text-[13px]">
+																	<RichWikilinkText
+																		text={record.name}
+																		previewBridge={previewBridge}
+																	/>
+																</div>
+																<div
+																	role="button"
+																	tabIndex={0}
+																	onClick={(e) => {
+																		e.stopPropagation();
+																		onOpenSidePeek(record.id);
+																	}}
+																	title="Inspect & edit properties"
+																	className="gl-flat shrink-0 text-[10px] opacity-0 group-hover:opacity-100"
+																>
+																	<PanelRightOpen className="h-3 w-3" />
+																	<span>OPEN</span>
+																</div>
+															</div>
+														)
 													) : (
 														<InlinePropertyEditor
 															record={record}
@@ -495,134 +503,132 @@ export const TableView: React.FC<TableViewProps> = ({
 						)}
 					</tbody>
 
-					{/* Quick Add Row + Aggregation Footer */}
 					<tfoot>
-						<tr className="border-b" style={{ borderColor: 'var(--gl-border)' }}>
-							<td colSpan={visibleColumns.length + 1} className="px-3 py-1.5">
-								<button
-									type="button"
+						<tr>
+							<td colSpan={visibleColumns.length + 1} className="px-2 py-1">
+								<div
+									role="button"
+									tabIndex={0}
 									onClick={() => onCreateRecord()}
-									className="inline-flex items-center gap-1.5 text-xs hover:opacity-80"
-									style={{ color: 'var(--gl-text-muted)' }}
+									className="gl-flat"
 								>
 									<Plus className="h-3.5 w-3.5" />
-									<span>New task</span>
-								</button>
+									<span>New item</span>
+								</div>
 							</td>
 						</tr>
-						<tr
-							className="sticky bottom-0 z-10 border-t text-[11px]"
-							style={{
-								backgroundColor: 'var(--gl-surface)',
-								borderColor: 'var(--gl-border)',
-								color: 'var(--gl-text-muted)',
-							}}
-						>
-							<td className="border-r px-2 py-1.5" style={{ borderColor: 'var(--gl-border)' }} />
-							{visibleColumns.map(({ config, schema }, colIdx) => {
-								const agg = computeAggregation(records, schema, config.aggregation);
-								const isSticky = view.freezeFirstColumn && colIdx === 0;
-								return (
-									<td
-										key={schema.id}
-										className={`border-r px-2 py-1.5 ${
-											isSticky ? 'gl-sticky-col-header' : ''
-										}`}
-										style={{ borderColor: 'var(--gl-border)' }}
-									>
-										<Popover.Root>
-											<Popover.Trigger asChild>
-												<button
-													type="button"
-													className="flex w-full items-center justify-end gap-1 rounded px-1 py-0.5 hover:bg-[var(--gl-surface-hover)]"
-												>
-													{agg.type === 'none' ? (
-														<span className="opacity-0 transition-opacity hover:opacity-100">
-															Calculate
-														</span>
-													) : (
-														<>
-															<span className="uppercase opacity-65">{agg.type.replace('_', ' ')}</span>
-															<span className="font-semibold tabular-nums" style={{ color: 'var(--gl-text)' }}>
-																{agg.formatted}
+						{records.length > 0 && (
+							<tr
+								className="border-t text-[11px]"
+								style={{
+									borderColor: 'var(--gl-border)',
+									color: 'var(--gl-text-muted)',
+								}}
+							>
+								<td className="px-2 py-1" />
+								{visibleColumns.map(({ config, schema }) => {
+									const agg = computeAggregation(records, schema, config.aggregation);
+									return (
+										<td
+											key={schema.id}
+											className="border-l px-1.5 py-1"
+											style={{ borderColor: 'var(--gl-border)' }}
+										>
+											<Popover.Root>
+												<Popover.Trigger asChild>
+													<div
+														role="button"
+														tabIndex={0}
+														className="gl-cell-trigger justify-end text-[11px]"
+													>
+														{agg.type === 'none' ? (
+															<span className="opacity-0 transition-opacity hover:opacity-100">
+																Calc
 															</span>
-														</>
-													)}
-												</button>
-											</Popover.Trigger>
-											<Popover.Portal container={portalContainer}>
-												<Popover.Content className="gl-popover w-40 p-1" side="top" align="end">
-													{AGGREGATION_OPTIONS.map((opt) => (
-														<button
-															key={opt.value}
-															type="button"
-															onClick={() =>
-																onUpdateView((v) => ({
-																	...v,
-																	columns: v.columns.map((c) =>
-																		c.propertyId === schema.id
-																			? { ...c, aggregation: opt.value }
-																			: c,
-																	),
-																}))
-															}
-															className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs hover:bg-[var(--gl-surface-hover)]"
-															style={{
-																color:
-																	(config.aggregation ?? 'none') === opt.value
-																		? 'var(--gl-accent)'
-																		: 'var(--gl-text)',
-															}}
-														>
-															<span>{opt.label}</span>
-														</button>
-													))}
-												</Popover.Content>
-											</Popover.Portal>
-										</Popover.Root>
-									</td>
-								);
-							})}
-						</tr>
+														) : (
+															<>
+																<span className="uppercase opacity-60">
+																	{agg.type.replace('_', ' ')}
+																</span>
+																<span className="font-semibold tabular-nums" style={{ color: 'var(--gl-text)' }}>
+																	{agg.formatted}
+																</span>
+															</>
+														)}
+													</div>
+												</Popover.Trigger>
+												<Popover.Portal container={portalContainer}>
+													<Popover.Content className="gl-popover w-36 p-1" side="top" align="end">
+														{AGGREGATION_OPTIONS.map((opt) => (
+															<div
+																key={opt.value}
+																role="button"
+																tabIndex={0}
+																onClick={() =>
+																	onUpdateView((v) => ({
+																		...v,
+																		columns: v.columns.map((c) =>
+																			c.propertyId === schema.id
+																				? { ...c, aggregation: opt.value }
+																				: c,
+																		),
+																	}))
+																}
+																className="gl-menu-item"
+																style={{
+																	color:
+																		(config.aggregation ?? 'none') === opt.value
+																			? 'var(--gl-accent)'
+																			: 'var(--gl-text)',
+																}}
+															>
+																{opt.label}
+															</div>
+														))}
+													</Popover.Content>
+												</Popover.Portal>
+											</Popover.Root>
+										</td>
+									);
+								})}
+							</tr>
+						)}
 					</tfoot>
 				</table>
 			</div>
 
 			{/* Floating Batch Action Bar */}
 			{selectedIds.length > 0 && (
-				<div
-					className="gl-popover absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 px-3 py-2 text-xs"
-				>
+				<div className="gl-popover absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 px-2.5 py-1.5 text-xs">
 					<span className="font-semibold tabular-nums">{selectedIds.length} selected</span>
-					<div className="h-4 w-px" style={{ backgroundColor: 'var(--gl-border)' }} />
+					<div className="h-3.5 w-px" style={{ backgroundColor: 'var(--gl-border)' }} />
 					{statusSchema?.options?.map((opt) => (
-						<button
+						<div
 							key={opt.value}
-							type="button"
+							role="button"
+							tabIndex={0}
 							onClick={() =>
 								onBatchPatch(
-									selectedIds.map((id) => ({
-										recordId: id,
-										patch: { status: opt.value },
-									})),
+									selectedIds.map((id) => ({ recordId: id, patch: { status: opt.value } })),
 									`Set status to ${opt.label ?? opt.value}`,
 								)
 							}
-							className="rounded px-2 py-1 hover:bg-[var(--gl-surface-hover)]"
+							className="gl-flat"
 						>
 							{opt.label ?? opt.value}
-						</button>
+						</div>
 					))}
-					<div className="h-4 w-px" style={{ backgroundColor: 'var(--gl-border)' }} />
-					<button
-						type="button"
+					<div className="h-3.5 w-px" style={{ backgroundColor: 'var(--gl-border)' }} />
+					<div
+						role="button"
+						tabIndex={0}
 						onClick={() => onDeleteRecords(selectedIds)}
-						className="inline-flex items-center gap-1 rounded px-2 py-1 font-medium hover:bg-[var(--gl-surface-hover)]"
+						className="gl-flat"
 						style={{ color: 'var(--gl-tag-red-fg)' }}
 					>
 						<Trash2 className="h-3.5 w-3.5" />
 						<span>Delete</span>
-					</button>
+					</div>
 				</div>
 			)}
 		</div>

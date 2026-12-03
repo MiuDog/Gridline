@@ -1,7 +1,9 @@
 import yaml from 'js-yaml';
 import type {
+	CalendarViewConfig,
 	DataSourceScope,
 	FilterGroup,
+	InlineItemData,
 	MatrixAxisConfig,
 	MatrixViewConfig,
 	PropertySchema,
@@ -30,7 +32,7 @@ export interface ParsedInlineBlock {
 
 export function getDefaultProductivitySchema(): PropertySchema[] {
 	return [
-		{ id: 'title', label: 'Task', type: 'title' },
+		{ id: 'title', label: 'Item', type: 'title' },
 		{
 			id: 'status',
 			key: 'status',
@@ -54,30 +56,24 @@ export function getDefaultProductivitySchema(): PropertySchema[] {
 				{ value: 'low', label: 'Low', color: 'gray' },
 			],
 		},
+		{ id: 'due', key: 'due', label: 'Date', type: 'date' },
+		{ id: 'start', key: 'start', label: 'Start', type: 'date' },
 		{ id: 'urgent', key: 'urgent', label: 'Urgent', type: 'checkbox' },
 		{ id: 'important', key: 'important', label: 'Important', type: 'checkbox' },
+		{ id: 'x', key: 'x', label: 'X', type: 'number' },
+		{ id: 'y', key: 'y', label: 'Y', type: 'number' },
 		{ id: 'impact', key: 'impact', label: 'Impact', type: 'number' },
 		{ id: 'effort', key: 'effort', label: 'Effort', type: 'number' },
-		{
-			id: 'schedule',
-			label: 'Schedule',
-			type: 'date_range',
-			rangeKeys: { startKey: 'start', endKey: 'due' },
-		},
-		{ id: 'due', key: 'due', label: 'Due', type: 'date' },
-		{ id: 'taskProgress', label: 'Checklist', type: 'progress', progressSource: 'tasks' },
-		{ id: 'project', key: 'project', label: 'Project', type: 'relation' },
 		{
 			id: 'tags',
 			key: 'tags',
 			label: 'Tags',
 			type: 'multi_select',
 			options: [
-				{ value: 'product', color: 'purple' },
-				{ value: 'engineering', color: 'blue' },
+				{ value: 'work', color: 'blue' },
 				{ value: 'personal', color: 'green' },
-				{ value: 'planning', color: 'yellow' },
-				{ value: 'design', color: 'pink' },
+				{ value: 'idea', color: 'purple' },
+				{ value: 'urgent', color: 'red' },
 			],
 		},
 	];
@@ -88,23 +84,12 @@ export function createDefaultTableView(
 	name = 'Table',
 	schemas?: PropertySchema[],
 ): TableViewConfig {
+	const visibleSet = new Set(['title', 'status', 'priority', 'due']);
 	const cols: TableColumnConfig[] = (schemas ?? getDefaultProductivitySchema()).map((s) => ({
 		propertyId: s.id,
-		width:
-			s.id === 'title'
-				? 240
-				: s.type === 'date_range'
-					? 170
-					: s.type === 'checkbox'
-						? 86
-						: 124,
-		visible: !['urgent', 'important', 'impact', 'effort', 'schedule'].includes(s.id),
-		aggregation:
-			s.id === 'title'
-				? ('count' as const)
-				: s.type === 'number'
-					? ('sum' as const)
-					: ('none' as const),
+		width: s.id === 'title' ? 280 : s.type === 'checkbox' ? 80 : 120,
+		visible: visibleSet.has(s.id),
+		aggregation: s.id === 'title' ? ('count' as const) : ('none' as const),
 	}));
 
 	return {
@@ -112,7 +97,7 @@ export function createDefaultTableView(
 		name,
 		type: 'table',
 		icon: 'table',
-		sorts: [{ propertyId: 'due', direction: 'asc', nulls: 'last' }],
+		sorts: [],
 		visibleProperties: cols.filter((c) => c.visible).map((c) => c.propertyId),
 		columns: cols,
 		rowHeight: 'normal',
@@ -120,9 +105,26 @@ export function createDefaultTableView(
 	};
 }
 
+export function createDefaultCalendarView(
+	id = 'view-calendar',
+	name = 'Calendar',
+): CalendarViewConfig {
+	return {
+		id,
+		name,
+		type: 'calendar',
+		icon: 'calendar',
+		sorts: [{ propertyId: 'due', direction: 'asc', nulls: 'last' }],
+		visibleProperties: ['status', 'priority'],
+		datePropertyId: 'due',
+		endDatePropertyId: 'start',
+		weekStartsOn: 1,
+	};
+}
+
 export function createEisenhowerMatrixView(
 	id = 'view-matrix-eisenhower',
-	name = 'Eisenhower 2×2',
+	name = 'Quadrant Grid',
 ): MatrixViewConfig {
 	return {
 		id,
@@ -130,7 +132,7 @@ export function createEisenhowerMatrixView(
 		type: 'matrix',
 		icon: 'layout-grid',
 		sorts: [{ propertyId: 'due', direction: 'asc', nulls: 'last' }],
-		visibleProperties: ['status', 'priority', 'due', 'taskProgress'],
+		visibleProperties: ['status', 'priority', 'due'],
 		xAxis: {
 			propertyId: 'urgent',
 			label: 'Urgency',
@@ -148,28 +150,28 @@ export function createEisenhowerMatrixView(
 		quadrants: {
 			q1_highX_highY: {
 				title: 'Do Now',
-				subtitle: 'Important & Urgent',
+				subtitle: 'I · Important & Urgent',
 				color: 'red',
-				wipLimit: 4,
+				wipLimit: 5,
 			},
 			q2_lowX_highY: {
 				title: 'Schedule',
-				subtitle: 'Important, Not Urgent',
+				subtitle: 'II · Important',
 				color: 'blue',
 			},
 			q3_highX_lowY: {
 				title: 'Delegate',
-				subtitle: 'Urgent, Not Important',
+				subtitle: 'IV · Urgent',
 				color: 'orange',
 			},
 			q4_lowX_lowY: {
-				title: 'Eliminate / Later',
-				subtitle: 'Neither Urgent nor Important',
+				title: 'Later',
+				subtitle: 'III · Low Priority',
 				color: 'gray',
 			},
 		},
-		cardProperties: ['status', 'priority', 'due', 'taskProgress'],
-		showUnassignedTray: true,
+		cardProperties: ['status', 'priority', 'due'],
+		showUnassignedTray: false,
 	};
 }
 
@@ -183,7 +185,7 @@ export function createImpactEffortMatrixView(
 		type: 'matrix',
 		icon: 'target',
 		sorts: [{ propertyId: 'impact', direction: 'desc', nulls: 'last' }],
-		visibleProperties: ['status', 'impact', 'effort', 'due'],
+		visibleProperties: ['status', 'impact', 'effort'],
 		xAxis: {
 			propertyId: 'effort',
 			label: 'Effort',
@@ -194,8 +196,8 @@ export function createImpactEffortMatrixView(
 				highWriteValue: 5,
 				lowWriteValue: 2,
 			},
-			highLabel: 'High Effort (>3)',
-			lowLabel: 'Low Effort (≤3)',
+			highLabel: 'High Effort',
+			lowLabel: 'Low Effort',
 		},
 		yAxis: {
 			propertyId: 'impact',
@@ -207,8 +209,8 @@ export function createImpactEffortMatrixView(
 				highWriteValue: 5,
 				lowWriteValue: 2,
 			},
-			highLabel: 'High Impact (≥4)',
-			lowLabel: 'Low Impact (<4)',
+			highLabel: 'High Impact',
+			lowLabel: 'Low Impact',
 		},
 		quadrants: {
 			q1_highX_highY: {
@@ -222,7 +224,7 @@ export function createImpactEffortMatrixView(
 				color: 'green',
 			},
 			q3_highX_lowY: {
-				title: 'Thankless Tasks',
+				title: 'Reconsider',
 				subtitle: 'Low Impact · High Effort',
 				color: 'orange',
 			},
@@ -232,8 +234,8 @@ export function createImpactEffortMatrixView(
 				color: 'gray',
 			},
 		},
-		cardProperties: ['status', 'impact', 'effort', 'project'],
-		showUnassignedTray: true,
+		cardProperties: ['status', 'impact', 'effort'],
+		showUnassignedTray: false,
 	};
 }
 
@@ -244,13 +246,15 @@ export function createDefaultWorkspaceConfig(
 ): WorkspaceConfig {
 	const schema = getDefaultProductivitySchema();
 	const tableView = createDefaultTableView('view-table', 'Table', schema);
-	const eisenhowerView = createEisenhowerMatrixView('view-matrix-eisenhower', 'Eisenhower 2×2');
-	const impactEffortView = createImpactEffortMatrixView('view-matrix-impact', 'Impact × Effort');
+	const eisenhowerView = createEisenhowerMatrixView('view-matrix-eisenhower', 'Quadrant Grid');
+	const calendarView = createDefaultCalendarView('view-calendar', 'Calendar');
 
 	return {
 		schemaVersion: 1,
 		id,
 		title,
+		dataMode: 'inline',
+		items: [],
 		source: {
 			folders: source?.folders ?? [],
 			excludeFolders: source?.excludeFolders ?? ['.obsidian'],
@@ -260,15 +264,17 @@ export function createDefaultWorkspaceConfig(
 			createInFolder: source?.createInFolder ?? '',
 		},
 		schema,
-		views: [tableView, eisenhowerView, impactEffortView],
+		views: [tableView, eisenhowerView, calendarView],
 		defaultViewId: tableView.id,
 	};
 }
 
 interface RawInlineBlockYaml {
-	type?: 'table' | 'matrix';
+	type?: 'table' | 'matrix' | 'calendar';
+	mode?: 'inline' | 'vault';
 	preset?: 'eisenhower' | 'impact-effort';
 	title?: string;
+	items?: InlineItemData[];
 	source?: Partial<DataSourceScope>;
 	filter?: FilterGroup;
 	sorts?: SortRule[];
@@ -280,6 +286,8 @@ interface RawInlineBlockYaml {
 	quadrants?: Partial<Record<QuadrantKey, QuadrantMeta>>;
 	cardProperties?: string[];
 	showUnassignedTray?: boolean;
+	datePropertyId?: string;
+	weekStartsOn?: 0 | 1;
 	views?: ViewConfig[];
 	activeView?: string;
 	schema?: PropertySchema[];
@@ -287,6 +295,15 @@ interface RawInlineBlockYaml {
 	maxHeight?: number;
 	toolbar?: ToolbarMode;
 	showToolbar?: boolean;
+}
+
+function hasExplicitVaultSource(source?: Partial<DataSourceScope>): boolean {
+	if (!source) return false;
+	return Boolean(
+		(source.folders && source.folders.length > 0) ||
+			(source.tags && source.tags.length > 0) ||
+			(source.requiredProperties && source.requiredProperties.length > 0),
+	);
 }
 
 export function parseGridlineCodeBlock(
@@ -313,6 +330,13 @@ export function parseGridlineCodeBlock(
 			? raw.schema
 			: getDefaultProductivitySchema();
 
+	const dataMode: 'inline' | 'vault' =
+		raw.mode === 'vault' || (raw.mode !== 'inline' && hasExplicitVaultSource(raw.source))
+			? 'vault'
+			: 'inline';
+
+	const items: InlineItemData[] = Array.isArray(raw.items) ? raw.items : [];
+
 	const source: DataSourceScope = {
 		folders: Array.isArray(raw.source?.folders) ? raw.source.folders : [],
 		excludeFolders: Array.isArray(raw.source?.excludeFolders)
@@ -327,7 +351,6 @@ export function parseGridlineCodeBlock(
 		templatePath: raw.source?.templatePath,
 	};
 
-	// Multi-view inline block if `views` array is explicitly supplied
 	if (Array.isArray(raw.views) && raw.views.length > 0) {
 		const views = raw.views.map((v) => ({
 			...v,
@@ -343,6 +366,8 @@ export function parseGridlineCodeBlock(
 				schemaVersion: 1,
 				id: blockId,
 				title: raw.title ?? views[0].name ?? 'Gridline',
+				dataMode,
+				items,
 				source,
 				schema,
 				views,
@@ -352,13 +377,22 @@ export function parseGridlineCodeBlock(
 		};
 	}
 
-	// Single-widget inline block (primary ergonomic syntax for native notes)
 	let primaryView: ViewConfig;
-	if (raw.type === 'matrix' || raw.preset === 'eisenhower' || raw.preset === 'impact-effort') {
+	if (raw.type === 'calendar') {
+		const base = createDefaultCalendarView('view-calendar', raw.title ?? 'Calendar');
+		primaryView = {
+			...base,
+			name: raw.title ?? base.name,
+			filter: raw.filter ?? base.filter,
+			sorts: Array.isArray(raw.sorts) ? raw.sorts : base.sorts,
+			datePropertyId: raw.datePropertyId ?? base.datePropertyId,
+			weekStartsOn: raw.weekStartsOn === 0 || raw.weekStartsOn === 1 ? raw.weekStartsOn : base.weekStartsOn,
+		};
+	} else if (raw.type === 'matrix' || raw.preset === 'eisenhower' || raw.preset === 'impact-effort') {
 		const base =
 			raw.preset === 'impact-effort'
 				? createImpactEffortMatrixView('view-matrix', raw.title ?? 'Impact × Effort')
-				: createEisenhowerMatrixView('view-matrix', raw.title ?? 'Priority Matrix');
+				: createEisenhowerMatrixView('view-matrix', raw.title ?? 'Quadrant Grid');
 
 		primaryView = {
 			...base,
@@ -401,6 +435,8 @@ export function parseGridlineCodeBlock(
 			schemaVersion: 1,
 			id: blockId,
 			title: raw.title ?? primaryView.name,
+			dataMode,
+			items,
 			source,
 			schema,
 			views: [primaryView],
@@ -410,51 +446,55 @@ export function parseGridlineCodeBlock(
 	};
 }
 
-/**
- * Serializes a WorkspaceConfig + inline options back into clean, minimal YAML
- * suitable for writing directly into a native Markdown ```gridline code block.
- */
 export function serializeGridlineCodeBlock(
 	config: WorkspaceConfig,
 	options: GridlineBlockOptions,
 	activeViewId?: string,
+	inlineItems?: InlineItemData[],
 ): string {
-	const cleanSource: Partial<DataSourceScope> = {};
-	if (config.source.folders.length > 0) cleanSource.folders = config.source.folders;
-	if (config.source.tags && config.source.tags.length > 0) {
-		cleanSource.tags = config.source.tags;
-		if (config.source.tagMode === 'all') cleanSource.tagMode = 'all';
-	}
-	if (config.source.requiredProperties && config.source.requiredProperties.length > 0) {
-		cleanSource.requiredProperties = config.source.requiredProperties;
-	}
-	if (config.source.createInFolder) cleanSource.createInFolder = config.source.createInFolder;
-
 	const out: Record<string, unknown> = {};
 
 	if (config.views.length === 1) {
 		const view = config.views[0];
 		out.type = view.type;
 		if (view.name) out.title = view.name;
-		if (Object.keys(cleanSource).length > 0) out.source = cleanSource;
 		if (view.filter && view.filter.rules.length > 0) out.filter = view.filter;
 		if (view.sorts.length > 0) out.sorts = view.sorts;
 
 		if (view.type === 'table') {
 			if (view.groupBy) out.groupBy = view.groupBy;
 			out.columns = view.columns;
+		} else if (view.type === 'calendar') {
+			out.datePropertyId = view.datePropertyId;
+			out.weekStartsOn = view.weekStartsOn;
 		} else {
 			out.xAxis = view.xAxis;
 			out.yAxis = view.yAxis;
 			out.quadrants = view.quadrants;
-			out.cardProperties = view.cardProperties;
-			if (!view.showUnassignedTray) out.showUnassignedTray = false;
 		}
 	} else {
 		out.title = config.title;
-		if (Object.keys(cleanSource).length > 0) out.source = cleanSource;
 		out.activeView = activeViewId ?? config.defaultViewId;
 		out.views = config.views;
+	}
+
+	if (config.dataMode === 'vault') {
+		out.mode = 'vault';
+		const cleanSource: Partial<DataSourceScope> = {};
+		if (config.source.folders.length > 0) cleanSource.folders = config.source.folders;
+		if (config.source.tags && config.source.tags.length > 0) {
+			cleanSource.tags = config.source.tags;
+			if (config.source.tagMode === 'all') cleanSource.tagMode = 'all';
+		}
+		if (config.source.requiredProperties && config.source.requiredProperties.length > 0) {
+			cleanSource.requiredProperties = config.source.requiredProperties;
+		}
+		if (Object.keys(cleanSource).length > 0) out.source = cleanSource;
+	} else {
+		const itemsToSave = inlineItems ?? config.items ?? [];
+		if (itemsToSave.length > 0) {
+			out.items = itemsToSave;
+		}
 	}
 
 	if (options.height) out.height = options.height;
@@ -464,10 +504,6 @@ export function serializeGridlineCodeBlock(
 	return yaml.dump(out, { lineWidth: 100, noRefs: true }).trimEnd();
 }
 
-/**
- * Safely replaces only the YAML interior of a fenced ```gridline block
- * between lineStart and lineEnd (inclusive fence lines from Obsidian SectionInfo).
- */
 export function replaceCodeBlockInMarkdown(
 	markdown: string,
 	lineStart: number,
@@ -493,14 +529,21 @@ export function replaceCodeBlockInMarkdown(
 	return updated.join(newline);
 }
 
-/** Ready-to-insert Markdown code block templates for Obsidian Editor commands */
-export function createInsertableSnippet(kind: 'table' | 'eisenhower' | 'impact-effort'): string {
+export function createInsertableSnippet(kind: 'table' | 'eisenhower' | 'impact-effort' | 'calendar'): string {
+	if (kind === 'calendar') {
+		return [
+			'```gridline',
+			'type: calendar',
+			'title: Calendar',
+			'```',
+		].join('\n');
+	}
 	if (kind === 'eisenhower') {
 		return [
 			'```gridline',
 			'type: matrix',
 			'preset: eisenhower',
-			'title: Priority Matrix',
+			'title: Priority Plane',
 			'```',
 		].join('\n');
 	}
@@ -516,7 +559,7 @@ export function createInsertableSnippet(kind: 'table' | 'eisenhower' | 'impact-e
 	return [
 		'```gridline',
 		'type: table',
-		'title: Tasks Table',
+		'title: Table',
 		'```',
 	].join('\n');
 }

@@ -5,24 +5,21 @@ import {
 	ArrowDown,
 	ArrowUp,
 	ArrowUpDown,
+	Calendar as CalendarIcon,
 	Columns3,
 	Filter,
 	Layers,
 	LayoutGrid,
+	MoreHorizontal,
 	Plus,
 	Redo2,
 	Search,
-	SlidersHorizontal,
 	Table2,
-	Target,
 	Trash2,
 	Undo2,
 	X,
 } from 'lucide-react';
 import {
-	createDefaultTableView,
-	createEisenhowerMatrixView,
-	createImpactEffortMatrixView,
 	type FilterCondition,
 	type FilterGroup,
 	type FilterOperator,
@@ -103,7 +100,7 @@ function getOperators(schema: PropertySchema | undefined) {
 
 function getViewIcon(view: ViewConfig) {
 	if (view.type === 'table') return <Table2 className="h-3.5 w-3.5" />;
-	if (view.icon === 'target') return <Target className="h-3.5 w-3.5" />;
+	if (view.type === 'calendar') return <CalendarIcon className="h-3.5 w-3.5" />;
 	return <LayoutGrid className="h-3.5 w-3.5" />;
 }
 
@@ -118,11 +115,8 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 	canRedo,
 	undoLabel,
 	redoLabel,
-	compact = false,
 	searchInputRef,
 	onSelectView,
-	onAddView,
-	onDeleteView,
 	onUpdateView,
 	onSearchChange,
 	onCreateRecord,
@@ -130,14 +124,15 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 	onRedo,
 }) => {
 	const [searchExpanded, setSearchExpanded] = useState(Boolean(searchQuery));
+	const [propsOpen, setPropsOpen] = useState(false);
+	const [groupOpen, setGroupOpen] = useState(false);
 	const internalSearchRef = useRef<HTMLInputElement>(null);
 	const inputRef = searchInputRef ?? internalSearchRef;
 	const portalContainer = typeof document !== 'undefined' ? getGridlinePortalContainer() : undefined;
 
 	const schemaMap = useMemo(() => new Map(schemas.map((s) => [s.id, s])), [schemas]);
-	const filterRules = activeView.filter?.rules.filter(
-		(r): r is FilterCondition => r.kind === 'condition',
-	) ?? [];
+	const filterRules =
+		activeView.filter?.rules.filter((r): r is FilterCondition => r.kind === 'condition') ?? [];
 	const filterCount = filterRules.length;
 	const sortCount = activeView.sorts.length;
 	const hasGroup = activeView.type === 'table' && Boolean(activeView.groupBy);
@@ -161,10 +156,7 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 			combinator: 'and',
 			rules: [],
 		};
-		updateFilter({
-			...current,
-			rules: [...current.rules, newCond],
-		});
+		updateFilter({ ...current, rules: [...current.rules, newCond] });
 	};
 
 	const updateFilterRule = (id: string, patch: Partial<FilterCondition>) => {
@@ -198,202 +190,100 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 					? view.columns.map((c) =>
 							c.propertyId === propertyId ? { ...c, visible: !c.visible } : c,
 						)
-					: [...view.columns, { propertyId, width: 132, visible: true, aggregation: 'none' as const }];
+					: [...view.columns, { propertyId, width: 120, visible: true, aggregation: 'none' as const }];
 				return {
 					...view,
 					columns: nextCols,
 					visibleProperties: nextCols.filter((c) => c.visible).map((c) => c.propertyId),
 				};
 			}
-			const exists = view.cardProperties.includes(propertyId);
-			const nextCards = exists
-				? view.cardProperties.filter((id) => id !== propertyId)
-				: [...view.cardProperties, propertyId];
-			return { ...view, cardProperties: nextCards, visibleProperties: nextCards };
-		});
-	};
-
-	const moveProperty = (propertyId: string, dir: -1 | 1) => {
-		onUpdateView((view) => {
-			if (view.type === 'table') {
-				const idx = view.columns.findIndex((c) => c.propertyId === propertyId);
-				const target = idx + dir;
-				if (idx < 0 || target < 0 || target >= view.columns.length) return view;
-				const next = [...view.columns];
-				[next[idx], next[target]] = [next[target], next[idx]];
-				return {
-					...view,
-					columns: next,
-					visibleProperties: next.filter((c) => c.visible).map((c) => c.propertyId),
-				};
+			if (view.type === 'matrix') {
+				const exists = view.cardProperties.includes(propertyId);
+				const nextCards = exists
+					? view.cardProperties.filter((id) => id !== propertyId)
+					: [...view.cardProperties, propertyId];
+				return { ...view, cardProperties: nextCards, visibleProperties: nextCards };
 			}
-			const idx = view.cardProperties.indexOf(propertyId);
-			const target = idx + dir;
-			if (idx < 0 || target < 0 || target >= view.cardProperties.length) return view;
-			const next = [...view.cardProperties];
-			[next[idx], next[target]] = [next[target], next[idx]];
-			return { ...view, cardProperties: next };
+			return view;
 		});
 	};
 
 	return (
 		<div
-			className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5"
-			style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-bg)' }}
+			className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5"
+			style={{ borderBottom: '1px solid var(--gl-border)' }}
 		>
-			{/* Left: View Tabs */}
-			<div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-				{views.map((view) => {
-					const isActive = view.id === activeView.id;
-					return (
-						<div key={view.id} className="group flex items-center">
-							<button
-								type="button"
+			{/* Left: Quiet Title or Flat View Switcher */}
+			<div className="flex min-w-0 items-center gap-1">
+				{views.length === 1 ? (
+					<div className="inline-flex items-center gap-1.5 px-1 text-xs font-semibold" style={{ color: 'var(--gl-text)' }}>
+						<span style={{ color: 'var(--gl-text-muted)' }}>{getViewIcon(activeView)}</span>
+						<span className="truncate">{activeView.name}</span>
+						<span className="ml-1 text-[11px] font-normal tabular-nums" style={{ color: 'var(--gl-text-faint)' }}>
+							{filteredCount === totalCount ? totalCount : `${filteredCount}/${totalCount}`}
+						</span>
+					</div>
+				) : (
+					views.map((view) => {
+						const isActive = view.id === activeView.id;
+						return (
+							<div
+								key={view.id}
+								role="button"
+								tabIndex={0}
+								data-active={isActive ? 'true' : undefined}
 								onClick={() => onSelectView(view.id)}
-								className="gl-touch-target inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors"
-								style={{
-									backgroundColor: isActive ? 'var(--gl-surface-hover)' : 'transparent',
-									color: isActive ? 'var(--gl-text)' : 'var(--gl-text-muted)',
-								}}
+								className="gl-flat"
 							>
 								{getViewIcon(view)}
-								<span className="whitespace-nowrap">{view.name}</span>
-							</button>
-							{views.length > 1 && isActive && !compact && (
-								<button
-									type="button"
-									onClick={() => onDeleteView(view.id)}
-									title="Remove view"
-									className="ml-0.5 rounded p-0.5 opacity-0 transition-opacity hover:bg-[var(--gl-surface-hover)] group-hover:opacity-70"
-								>
-									<X className="h-3 w-3" />
-								</button>
-							)}
-						</div>
-					);
-				})}
-
-				{!compact && (
-					<DropdownMenu.Root>
-						<DropdownMenu.Trigger asChild>
-							<button
-								type="button"
-								title="Add view"
-								className="ml-0.5 inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--gl-surface-hover)]"
-								style={{ color: 'var(--gl-text-muted)' }}
-							>
-								<Plus className="h-3.5 w-3.5" />
-							</button>
-						</DropdownMenu.Trigger>
-						<DropdownMenu.Portal container={portalContainer}>
-							<DropdownMenu.Content className="gl-popover w-48 p-1" align="start" sideOffset={4}>
-								<div className="px-2 py-1 text-[11px] font-medium" style={{ color: 'var(--gl-text-muted)' }}>
-									Add View
-								</div>
-								<DropdownMenu.Item
-									onSelect={() =>
-										onAddView(
-											createDefaultTableView(
-												`view-table-${Date.now()}`,
-												`Table ${views.length + 1}`,
-												schemas,
-											),
-										)
-									}
-									className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs outline-none hover:bg-[var(--gl-surface-hover)]"
-								>
-									<Table2 className="h-3.5 w-3.5" />
-									<span>Table View</span>
-								</DropdownMenu.Item>
-								<DropdownMenu.Item
-									onSelect={() =>
-										onAddView(
-											createEisenhowerMatrixView(
-												`view-matrix-${Date.now()}`,
-												'Eisenhower 2×2',
-											),
-										)
-									}
-									className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs outline-none hover:bg-[var(--gl-surface-hover)]"
-								>
-									<LayoutGrid className="h-3.5 w-3.5" />
-									<span>Eisenhower Matrix</span>
-								</DropdownMenu.Item>
-								<DropdownMenu.Item
-									onSelect={() =>
-										onAddView(
-											createImpactEffortMatrixView(
-												`view-impact-${Date.now()}`,
-												'Impact × Effort',
-											),
-										)
-									}
-									className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs outline-none hover:bg-[var(--gl-surface-hover)]"
-								>
-									<Target className="h-3.5 w-3.5" />
-									<span>Impact × Effort Matrix</span>
-								</DropdownMenu.Item>
-							</DropdownMenu.Content>
-						</DropdownMenu.Portal>
-					</DropdownMenu.Root>
+								<span>{view.name}</span>
+							</div>
+						);
+					})
 				)}
 			</div>
 
-			{/* Right: Control Bar Actions */}
-			<div className="flex flex-wrap items-center gap-1">
-				<span
-					className="mr-1 hidden text-[11px] tabular-nums sm:inline"
-					style={{ color: 'var(--gl-text-faint)' }}
-				>
-					{filteredCount === totalCount ? `${totalCount} items` : `${filteredCount} / ${totalCount}`}
-				</span>
-
-				{/* Filter Builder Popover */}
+			{/* Right: Minimal Flat Controls (consolidates secondary options under `...`) */}
+			<div className="flex items-center gap-0.5">
+				{/* Filter */}
 				<Popover.Root>
 					<Popover.Trigger asChild>
-						<button
-							type="button"
-							className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors hover:bg-[var(--gl-surface-hover)]"
-							style={{
-								color: filterCount > 0 ? 'var(--gl-accent)' : 'var(--gl-text-muted)',
-								backgroundColor: filterCount > 0 ? 'var(--gl-accent-soft)' : 'transparent',
-							}}
+						<div
+							role="button"
+							tabIndex={0}
+							data-active={filterCount > 0 ? 'true' : undefined}
+							className="gl-flat"
+							title="Filter"
 						>
 							<Filter className="h-3.5 w-3.5" />
-							<span>Filter</span>
-							{filterCount > 0 && <span className="tabular-nums">({filterCount})</span>}
-						</button>
+							{filterCount > 0 && <span className="tabular-nums">{filterCount}</span>}
+						</div>
 					</Popover.Trigger>
 					<Popover.Portal container={portalContainer}>
-						<Popover.Content className="gl-popover w-[460px] max-w-[92vw] p-3" align="end" sideOffset={6}>
+						<Popover.Content className="gl-popover w-[440px] max-w-[92vw] p-3" align="end" sideOffset={6}>
 							<div className="mb-2 flex items-center justify-between">
 								<span className="text-xs font-semibold">Filters</span>
 								{filterCount > 1 && activeView.filter && (
-									<div className="flex items-center gap-1 text-[11px]">
-										<span style={{ color: 'var(--gl-text-muted)' }}>Match:</span>
-										<button
-											type="button"
-											onClick={() =>
-												updateFilter({
-													...activeView.filter!,
-													combinator: activeView.filter!.combinator === 'and' ? 'or' : 'and',
-												})
-											}
-											className="rounded border px-1.5 py-0.5 font-semibold uppercase"
-											style={{
-												borderColor: 'var(--gl-border)',
-												color: 'var(--gl-accent)',
-											}}
-										>
-											{activeView.filter.combinator}
-										</button>
+									<div
+										role="button"
+										tabIndex={0}
+										onClick={() =>
+											updateFilter({
+												...activeView.filter!,
+												combinator: activeView.filter!.combinator === 'and' ? 'or' : 'and',
+											})
+										}
+										className="gl-flat uppercase"
+										data-active="true"
+									>
+										{activeView.filter.combinator}
 									</div>
 								)}
 							</div>
 
 							{filterRules.length === 0 ? (
 								<div className="py-3 text-center text-xs" style={{ color: 'var(--gl-text-muted)' }}>
-									No active filters. Add a rule to narrow this view.
+									No active filters.
 								</div>
 							) : (
 								<div className="mb-2 space-y-1.5">
@@ -412,19 +302,11 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 														updateFilterRule(rule.id, {
 															propertyId: e.target.value,
 															operator: nextOps[0].value,
-															value:
-																nextSchema?.type === 'checkbox'
-																	? true
-																	: nextSchema?.type === 'date' || nextSchema?.type === 'date_range'
-																		? { relative: 'this_week' }
-																		: '',
+															value: nextSchema?.type === 'checkbox' ? true : '',
 														});
 													}}
 													className="w-28 rounded border px-1.5 py-1 text-xs"
-													style={{
-														borderColor: 'var(--gl-border)',
-														backgroundColor: 'var(--gl-surface)',
-													}}
+													style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
 												>
 													{schemas.map((s) => (
 														<option key={s.id} value={s.id}>
@@ -432,19 +314,13 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 														</option>
 													))}
 												</select>
-
 												<select
 													value={rule.operator}
 													onChange={(e) =>
-														updateFilterRule(rule.id, {
-															operator: e.target.value as FilterOperator,
-														})
+														updateFilterRule(rule.id, { operator: e.target.value as FilterOperator })
 													}
-													className="w-28 rounded border px-1.5 py-1 text-xs"
-													style={{
-														borderColor: 'var(--gl-border)',
-														backgroundColor: 'var(--gl-surface)',
-													}}
+													className="w-24 rounded border px-1.5 py-1 text-xs"
+													style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
 												>
 													{ops.map((op) => (
 														<option key={op.value} value={op.value}>
@@ -452,109 +328,28 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 														</option>
 													))}
 												</select>
-
 												{!hideValue && (
-													<div className="min-w-0 flex-1">
-														{propSchema?.type === 'checkbox' ? (
-															<select
-																value={String(rule.value === true)}
-																onChange={(e) =>
-																	updateFilterRule(rule.id, { value: e.target.value === 'true' })
-																}
-																className="w-full rounded border px-1.5 py-1 text-xs"
-																style={{
-																	borderColor: 'var(--gl-border)',
-																	backgroundColor: 'var(--gl-surface)',
-																}}
-															>
-																<option value="true">Checked</option>
-																<option value="false">Unchecked</option>
-															</select>
-														) : propSchema?.type === 'select' && propSchema.options?.length ? (
-															<select
-																value={typeof rule.value === 'string' ? rule.value : ''}
-																onChange={(e) =>
-																	updateFilterRule(rule.id, { value: e.target.value })
-																}
-																className="w-full rounded border px-1.5 py-1 text-xs"
-																style={{
-																	borderColor: 'var(--gl-border)',
-																	backgroundColor: 'var(--gl-surface)',
-																}}
-															>
-																<option value="">Select…</option>
-																{propSchema.options.map((opt) => (
-																	<option key={opt.value} value={opt.value}>
-																		{opt.label ?? opt.value}
-																	</option>
-																))}
-															</select>
-														) : propSchema?.type === 'date' || propSchema?.type === 'date_range' ? (
-															<select
-																value={
-																	typeof rule.value === 'object' &&
-																	rule.value !== null &&
-																	'relative' in rule.value
-																		? rule.value.relative
-																		: 'this_week'
-																}
-																onChange={(e) =>
-																	updateFilterRule(rule.id, {
-																		value: {
-																			relative: e.target.value as
-																				| 'today'
-																				| 'this_week'
-																				| 'next_7_days'
-																				| 'past_7_days',
-																		},
-																	})
-																}
-																className="w-full rounded border px-1.5 py-1 text-xs"
-																style={{
-																	borderColor: 'var(--gl-border)',
-																	backgroundColor: 'var(--gl-surface)',
-																}}
-															>
-																<option value="today">Today</option>
-																<option value="this_week">This Week</option>
-																<option value="next_7_days">Next 7 Days</option>
-																<option value="past_7_days">Past 7 Days</option>
-															</select>
-														) : (
-															<input
-																type={propSchema?.type === 'number' ? 'number' : 'text'}
-																value={
-																	typeof rule.value === 'string' || typeof rule.value === 'number'
-																		? String(rule.value)
-																		: ''
-																}
-																onChange={(e) =>
-																	updateFilterRule(rule.id, {
-																		value:
-																			propSchema?.type === 'number'
-																				? Number(e.target.value)
-																				: e.target.value,
-																	})
-																}
-																placeholder="Value…"
-																className="w-full rounded border px-2 py-1 text-xs outline-none"
-																style={{
-																	borderColor: 'var(--gl-border)',
-																	backgroundColor: 'var(--gl-surface)',
-																}}
-															/>
-														)}
-													</div>
+													<input
+														type="text"
+														value={
+															typeof rule.value === 'string' || typeof rule.value === 'number'
+																? String(rule.value)
+																: ''
+														}
+														onChange={(e) => updateFilterRule(rule.id, { value: e.target.value })}
+														placeholder="Value…"
+														className="min-w-0 flex-1 rounded border px-2 py-1 text-xs outline-none"
+														style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
+													/>
 												)}
-
-												<button
-													type="button"
+												<div
+													role="button"
+													tabIndex={0}
 													onClick={() => removeFilterRule(rule.id)}
-													className="rounded p-1 hover:bg-[var(--gl-surface-hover)]"
-													style={{ color: 'var(--gl-text-muted)' }}
+													className="gl-flat-icon"
 												>
 													<Trash2 className="h-3.5 w-3.5" />
-												</button>
+												</div>
 											</div>
 										);
 									})}
@@ -562,272 +357,94 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 							)}
 
 							<div className="flex items-center justify-between border-t pt-2" style={{ borderColor: 'var(--gl-border)' }}>
-								<button
-									type="button"
-									onClick={addFilterRule}
-									className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium hover:bg-[var(--gl-surface-hover)]"
-									style={{ color: 'var(--gl-accent)' }}
-								>
+								<div role="button" tabIndex={0} onClick={addFilterRule} className="gl-flat" data-active="true">
 									<Plus className="h-3.5 w-3.5" />
-									<span>Add filter rule</span>
-								</button>
+									<span>Add rule</span>
+								</div>
 								{filterCount > 0 && (
-									<button
-										type="button"
-										onClick={() => updateFilter(undefined)}
-										className="rounded px-2 py-1 text-xs hover:bg-[var(--gl-surface-hover)]"
-										style={{ color: 'var(--gl-text-muted)' }}
-									>
+									<div role="button" tabIndex={0} onClick={() => updateFilter(undefined)} className="gl-flat">
 										Clear all
-									</button>
+									</div>
 								)}
 							</div>
 						</Popover.Content>
 					</Popover.Portal>
 				</Popover.Root>
 
-				{/* Sort Popover */}
+				{/* Sort */}
 				<Popover.Root>
 					<Popover.Trigger asChild>
-						<button
-							type="button"
-							className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors hover:bg-[var(--gl-surface-hover)]"
-							style={{
-								color: sortCount > 0 ? 'var(--gl-accent)' : 'var(--gl-text-muted)',
-								backgroundColor: sortCount > 0 ? 'var(--gl-accent-soft)' : 'transparent',
-							}}
+						<div
+							role="button"
+							tabIndex={0}
+							data-active={sortCount > 0 ? 'true' : undefined}
+							className="gl-flat"
+							title="Sort"
 						>
 							<ArrowUpDown className="h-3.5 w-3.5" />
-							<span>Sort</span>
-							{sortCount > 0 && <span className="tabular-nums">({sortCount})</span>}
-						</button>
+							{sortCount > 0 && <span className="tabular-nums">{sortCount}</span>}
+						</div>
 					</Popover.Trigger>
 					<Popover.Portal container={portalContainer}>
-						<Popover.Content className="gl-popover w-80 p-3" align="end" sideOffset={6}>
-							<div className="mb-2 text-xs font-semibold">Sort Rules</div>
-							{activeView.sorts.length === 0 ? (
-								<div className="py-2 text-xs" style={{ color: 'var(--gl-text-muted)' }}>
-									No sorting applied.
-								</div>
-							) : (
-								<div className="mb-2 space-y-1.5">
-									{activeView.sorts.map((rule, idx) => (
-										<div key={`${rule.propertyId}-${idx}`} className="flex items-center gap-1.5">
-											<select
-												value={rule.propertyId}
-												onChange={(e) =>
-													onUpdateView((v) => ({
-														...v,
-														sorts: v.sorts.map((s, i) =>
-															i === idx ? { ...s, propertyId: e.target.value } : s,
-														),
-													}))
-												}
-												className="flex-1 rounded border px-1.5 py-1 text-xs"
-												style={{
-													borderColor: 'var(--gl-border)',
-													backgroundColor: 'var(--gl-surface)',
-												}}
-											>
-												{schemas.map((s) => (
-													<option key={s.id} value={s.id}>
-														{s.label}
-													</option>
-												))}
-											</select>
-											<button
-												type="button"
-												onClick={() =>
-													onUpdateView((v) => ({
-														...v,
-														sorts: v.sorts.map((s, i) =>
-															i === idx
-																? { ...s, direction: s.direction === 'asc' ? 'desc' : 'asc' }
-																: s,
-														),
-													}))
-												}
-												className="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs"
-												style={{ borderColor: 'var(--gl-border)' }}
-											>
-												{rule.direction === 'asc' ? (
-													<>
-														<ArrowUp className="h-3 w-3" /> Asc
-													</>
-												) : (
-													<>
-														<ArrowDown className="h-3 w-3" /> Desc
-													</>
-												)}
-											</button>
-											<button
-												type="button"
-												onClick={() =>
-													onUpdateView((v) => ({
-														...v,
-														sorts: v.sorts.filter((_, i) => i !== idx),
-													}))
-												}
-												className="rounded p-1 hover:bg-[var(--gl-surface-hover)]"
-												style={{ color: 'var(--gl-text-muted)' }}
-											>
-												<X className="h-3.5 w-3.5" />
-											</button>
+						<Popover.Content className="gl-popover w-72 p-3" align="end" sideOffset={6}>
+							<div className="mb-2 text-xs font-semibold">Sort</div>
+							<div className="mb-2 space-y-1.5">
+								{activeView.sorts.map((rule, idx) => (
+									<div key={`${rule.propertyId}-${idx}`} className="flex items-center gap-1.5">
+										<select
+											value={rule.propertyId}
+											onChange={(e) =>
+												onUpdateView((v) => ({
+													...v,
+													sorts: v.sorts.map((s, i) =>
+														i === idx ? { ...s, propertyId: e.target.value } : s,
+													),
+												}))
+											}
+											className="flex-1 rounded border px-1.5 py-1 text-xs"
+											style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
+										>
+											{schemas.map((s) => (
+												<option key={s.id} value={s.id}>
+													{s.label}
+												</option>
+											))}
+										</select>
+										<div
+											role="button"
+											tabIndex={0}
+											onClick={() =>
+												onUpdateView((v) => ({
+													...v,
+													sorts: v.sorts.map((s, i) =>
+														i === idx ? { ...s, direction: s.direction === 'asc' ? 'desc' : 'asc' } : s,
+													),
+												}))
+											}
+											className="gl-flat border"
+											style={{ borderColor: 'var(--gl-border)' }}
+										>
+											{rule.direction === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}
 										</div>
-									))}
-								</div>
-							)}
-							<button
-								type="button"
-								onClick={addSortRule}
-								className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium hover:bg-[var(--gl-surface-hover)]"
-								style={{ color: 'var(--gl-accent)' }}
-							>
+										<div
+											role="button"
+											tabIndex={0}
+											onClick={() =>
+												onUpdateView((v) => ({
+													...v,
+													sorts: v.sorts.filter((_, i) => i !== idx),
+												}))
+											}
+											className="gl-flat-icon"
+										>
+											<X className="h-3.5 w-3.5" />
+										</div>
+									</div>
+								))}
+							</div>
+							<div role="button" tabIndex={0} onClick={addSortRule} className="gl-flat" data-active="true">
 								<Plus className="h-3.5 w-3.5" />
 								<span>Add sort</span>
-							</button>
-						</Popover.Content>
-					</Popover.Portal>
-				</Popover.Root>
-
-				{/* Group By (Table only) */}
-				{activeView.type === 'table' && (
-					<Popover.Root>
-						<Popover.Trigger asChild>
-							<button
-								type="button"
-								className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors hover:bg-[var(--gl-surface-hover)]"
-								style={{
-									color: hasGroup ? 'var(--gl-accent)' : 'var(--gl-text-muted)',
-									backgroundColor: hasGroup ? 'var(--gl-accent-soft)' : 'transparent',
-								}}
-							>
-								<Layers className="h-3.5 w-3.5" />
-								<span>Group</span>
-							</button>
-						</Popover.Trigger>
-						<Popover.Portal container={portalContainer}>
-							<Popover.Content className="gl-popover w-60 p-2" align="end" sideOffset={6}>
-								<div className="mb-1.5 px-1.5 text-xs font-semibold">Group Rows By</div>
-								<div className="space-y-0.5">
-									<button
-										type="button"
-										onClick={() =>
-											onUpdateView((v) =>
-												v.type === 'table' ? { ...v, groupBy: undefined } : v,
-											)
-										}
-										className="flex w-full items-center justify-between rounded px-2 py-1.5 text-xs hover:bg-[var(--gl-surface-hover)]"
-										style={{
-											color: !hasGroup ? 'var(--gl-accent)' : 'var(--gl-text)',
-										}}
-									>
-										<span>None</span>
-									</button>
-									{schemas
-										.filter((s) => ['select', 'checkbox', 'relation', 'file_meta'].includes(s.type))
-										.map((s) => {
-											const active =
-												(activeView as TableViewConfig).groupBy?.propertyId === s.id;
-											return (
-												<button
-													key={s.id}
-													type="button"
-													onClick={() =>
-														onUpdateView((v) =>
-															v.type === 'table'
-																? {
-																		...v,
-																		groupBy: {
-																			propertyId: s.id,
-																			sortDirection: 'asc',
-																		},
-																	}
-																: v,
-														)
-													}
-													className="flex w-full items-center justify-between rounded px-2 py-1.5 text-xs hover:bg-[var(--gl-surface-hover)]"
-													style={{
-														color: active ? 'var(--gl-accent)' : 'var(--gl-text)',
-														fontWeight: active ? 600 : 400,
-													}}
-												>
-													<span>{s.label}</span>
-												</button>
-											);
-										})}
-								</div>
-							</Popover.Content>
-						</Popover.Portal>
-					</Popover.Root>
-				)}
-
-				{/* Properties Visibility & Order */}
-				<Popover.Root>
-					<Popover.Trigger asChild>
-						<button
-							type="button"
-							className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors hover:bg-[var(--gl-surface-hover)]"
-							style={{ color: 'var(--gl-text-muted)' }}
-						>
-							{activeView.type === 'table' ? (
-								<Columns3 className="h-3.5 w-3.5" />
-							) : (
-								<SlidersHorizontal className="h-3.5 w-3.5" />
-							)}
-							<span className="hidden sm:inline">Properties</span>
-						</button>
-					</Popover.Trigger>
-					<Popover.Portal container={portalContainer}>
-						<Popover.Content className="gl-popover w-64 p-2.5" align="end" sideOffset={6}>
-							<div className="mb-2 text-xs font-semibold">
-								{activeView.type === 'table' ? 'Visible Columns' : 'Card Properties'}
-							</div>
-							<div className="max-h-64 space-y-1 overflow-y-auto">
-								{schemas
-									.filter((s) => activeView.type === 'table' || s.id !== 'title')
-									.map((s) => {
-										const isVisible =
-											activeView.type === 'table'
-												? (activeView.columns.find((c) => c.propertyId === s.id)?.visible ?? false)
-												: activeView.cardProperties.includes(s.id);
-										const disabled = activeView.type === 'table' && s.id === 'title';
-										return (
-											<div
-												key={s.id}
-												className="flex items-center justify-between rounded px-1.5 py-1 hover:bg-[var(--gl-surface-hover)]"
-											>
-												<label className="flex flex-1 cursor-pointer items-center gap-2 text-xs">
-													<input
-														type="checkbox"
-														checked={isVisible}
-														disabled={disabled}
-														onChange={() => togglePropertyVisibility(s.id)}
-														className="accent-[var(--gl-accent)]"
-													/>
-													<span className="truncate">{s.label}</span>
-												</label>
-												<div className="flex items-center gap-0.5">
-													<button
-														type="button"
-														onClick={() => moveProperty(s.id, -1)}
-														className="rounded p-0.5 hover:bg-[var(--gl-surface-active)]"
-														title="Move up"
-													>
-														<ArrowUp className="h-3 w-3" />
-													</button>
-													<button
-														type="button"
-														onClick={() => moveProperty(s.id, 1)}
-														className="rounded p-0.5 hover:bg-[var(--gl-surface-active)]"
-														title="Move down"
-													>
-														<ArrowDown className="h-3 w-3" />
-													</button>
-												</div>
-											</div>
-										);
-									})}
 							</div>
 						</Popover.Content>
 					</Popover.Portal>
@@ -836,10 +453,10 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 				{/* Search */}
 				{searchExpanded || searchQuery ? (
 					<div
-						className="flex items-center gap-1 rounded-md border px-2 py-0.5"
+						className="flex items-center gap-1 rounded border px-1.5 py-0.5"
 						style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
 					>
-						<Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--gl-text-faint)' }} />
+						<Search className="h-3 w-3 shrink-0" style={{ color: 'var(--gl-text-faint)' }} />
 						<input
 							ref={inputRef}
 							type="text"
@@ -849,71 +466,180 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 								if (!searchQuery) setSearchExpanded(false);
 							}}
 							placeholder="Search…"
-							className="w-32 bg-transparent text-xs outline-none sm:w-40"
+							className="w-28 bg-transparent text-xs outline-none"
 							autoFocus
 						/>
 						{searchQuery && (
-							<button
-								type="button"
+							<div
+								role="button"
+								tabIndex={0}
 								onClick={() => {
 									onSearchChange('');
 									setSearchExpanded(false);
 								}}
-								className="rounded p-0.5 hover:bg-[var(--gl-surface-hover)]"
+								className="gl-flat-icon"
 							>
 								<X className="h-3 w-3" />
-							</button>
+							</div>
 						)}
 					</div>
 				) : (
-					<button
-						type="button"
+					<div
+						role="button"
+						tabIndex={0}
 						onClick={() => {
 							setSearchExpanded(true);
 							setTimeout(() => inputRef.current?.focus(), 0);
 						}}
 						title="Search (/)"
-						className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--gl-surface-hover)]"
-						style={{ color: 'var(--gl-text-muted)' }}
+						className="gl-flat-icon"
 					>
 						<Search className="h-3.5 w-3.5" />
-					</button>
+					</div>
 				)}
 
-				{/* Undo / Redo */}
-				<div className="mx-0.5 flex items-center border-l pl-1" style={{ borderColor: 'var(--gl-border)' }}>
-					<button
-						type="button"
-						disabled={!canUndo}
-						onClick={onUndo}
-						title={undoLabel ? `Undo: ${undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
-						className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--gl-surface-hover)]"
-						style={{ color: 'var(--gl-text-muted)' }}
-					>
-						<Undo2 className="h-3.5 w-3.5" />
-					</button>
-					<button
-						type="button"
-						disabled={!canRedo}
-						onClick={onRedo}
-						title={redoLabel ? `Redo: ${redoLabel} (Ctrl+Shift+Z)` : 'Redo (Ctrl+Shift+Z)'}
-						className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--gl-surface-hover)]"
-						style={{ color: 'var(--gl-text-muted)' }}
-					>
-						<Redo2 className="h-3.5 w-3.5" />
-					</button>
-				</div>
+				{/* Overflow Menu (Properties / Group / Undo / Redo) — keeps bar flat & uncluttered */}
+				<DropdownMenu.Root>
+					<DropdownMenu.Trigger asChild>
+						<div role="button" tabIndex={0} className="gl-flat-icon" title="View options">
+							<MoreHorizontal className="h-3.5 w-3.5" />
+						</div>
+					</DropdownMenu.Trigger>
+					<DropdownMenu.Portal container={portalContainer}>
+						<DropdownMenu.Content className="gl-popover w-48 p-1" align="end" sideOffset={4}>
+							{activeView.type === 'table' && (
+								<>
+									<DropdownMenu.Item
+										onSelect={() => setPropsOpen(true)}
+										className="gl-menu-item outline-none"
+									>
+										<span className="inline-flex items-center gap-2">
+											<Columns3 className="h-3.5 w-3.5 opacity-70" />
+											Columns
+										</span>
+									</DropdownMenu.Item>
+									<DropdownMenu.Item
+										onSelect={() => setGroupOpen(true)}
+										className="gl-menu-item outline-none"
+									>
+										<span className="inline-flex items-center gap-2">
+											<Layers className="h-3.5 w-3.5 opacity-70" />
+											Group by {hasGroup ? '●' : ''}
+										</span>
+									</DropdownMenu.Item>
+								</>
+							)}
+							<DropdownMenu.Item
+								disabled={!canUndo}
+								onSelect={onUndo}
+								className="gl-menu-item outline-none"
+							>
+								<span className="inline-flex items-center gap-2">
+									<Undo2 className="h-3.5 w-3.5 opacity-70" />
+									{undoLabel ? `Undo: ${undoLabel}` : 'Undo'}
+								</span>
+							</DropdownMenu.Item>
+							<DropdownMenu.Item
+								disabled={!canRedo}
+								onSelect={onRedo}
+								className="gl-menu-item outline-none"
+							>
+								<span className="inline-flex items-center gap-2">
+									<Redo2 className="h-3.5 w-3.5 opacity-70" />
+									{redoLabel ? `Redo: ${redoLabel}` : 'Redo'}
+								</span>
+							</DropdownMenu.Item>
+						</DropdownMenu.Content>
+					</DropdownMenu.Portal>
+				</DropdownMenu.Root>
 
-				{/* Primary + New Button */}
-				<button
-					type="button"
+				{/* Controlled Columns Popover */}
+				{activeView.type === 'table' && (
+					<Popover.Root open={propsOpen} onOpenChange={setPropsOpen}>
+						<Popover.Anchor className="h-0 w-0" />
+						<Popover.Portal container={portalContainer}>
+							<Popover.Content className="gl-popover w-56 p-2.5" align="end" sideOffset={6}>
+								<div className="mb-1.5 text-xs font-semibold">Visible Columns</div>
+								<div className="max-h-60 space-y-1 overflow-y-auto">
+									{schemas.map((s) => {
+										const visible =
+											(activeView as TableViewConfig).columns.find((c) => c.propertyId === s.id)
+												?.visible ?? false;
+										return (
+											<label
+												key={s.id}
+												className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-[var(--gl-surface-hover)]"
+											>
+												<input
+													type="checkbox"
+													checked={visible}
+													disabled={s.id === 'title'}
+													onChange={() => togglePropertyVisibility(s.id)}
+													className="accent-[var(--gl-accent)]"
+												/>
+												<span className="truncate">{s.label}</span>
+											</label>
+										);
+									})}
+								</div>
+							</Popover.Content>
+						</Popover.Portal>
+					</Popover.Root>
+				)}
+
+				{/* Controlled Group Popover */}
+				{activeView.type === 'table' && (
+					<Popover.Root open={groupOpen} onOpenChange={setGroupOpen}>
+						<Popover.Anchor className="h-0 w-0" />
+						<Popover.Portal container={portalContainer}>
+							<Popover.Content className="gl-popover w-52 p-2" align="end" sideOffset={6}>
+								<div className="mb-1.5 px-1.5 text-xs font-semibold">Group By</div>
+								<div
+									role="button"
+									tabIndex={0}
+									onClick={() => {
+										onUpdateView((v) => (v.type === 'table' ? { ...v, groupBy: undefined } : v));
+										setGroupOpen(false);
+									}}
+									className="gl-menu-item"
+								>
+									None
+								</div>
+								{schemas
+									.filter((s) => ['select', 'checkbox'].includes(s.type))
+									.map((s) => (
+										<div
+											key={s.id}
+											role="button"
+											tabIndex={0}
+											onClick={() => {
+												onUpdateView((v) =>
+													v.type === 'table'
+														? { ...v, groupBy: { propertyId: s.id, sortDirection: 'asc' } }
+														: v,
+												);
+												setGroupOpen(false);
+											}}
+											className="gl-menu-item"
+										>
+											{s.label}
+										</div>
+									))}
+							</Popover.Content>
+						</Popover.Portal>
+					</Popover.Root>
+				)}
+
+				{/* Flat high-contrast "+ New" control */}
+				<div
+					role="button"
+					tabIndex={0}
 					onClick={onCreateRecord}
-					className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-white transition-opacity hover:opacity-90"
-					style={{ backgroundColor: 'var(--gl-accent)' }}
+					className="gl-flat-accent ml-1"
 				>
 					<Plus className="h-3.5 w-3.5" />
 					<span>New</span>
-				</button>
+				</div>
 			</div>
 		</div>
 	);

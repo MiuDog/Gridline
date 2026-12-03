@@ -9,8 +9,11 @@ import {
 	parseGridlineCodeBlock,
 	replaceCodeBlockInMarkdown,
 	serializeGridlineCodeBlock,
+	type DataSourceAdapter,
+	type InlineItemData,
 	type WorkspaceConfig,
 } from '@core/index';
+import { InlineItemsAdapter } from '@adapters/InlineItemsAdapter';
 import { createWorkspaceStore, type WorkspaceStoreApi } from '@ui/store/createWorkspaceStore';
 import { GridlineShell } from '@ui/shell/GridlineShell';
 import { syncPortalTheme } from '@ui/components/portal';
@@ -23,6 +26,7 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 	private root: Root | null = null;
 	private store: WorkspaceStoreApi | null = null;
 	private themeObserver: MutationObserver | null = null;
+	private persistTimer: ReturnType<typeof setTimeout> | null = null;
 
 	constructor(
 		containerEl: HTMLElement,
@@ -61,33 +65,53 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 				hostEl.style.maxHeight = `${effectiveOptions.maxHeight}px`;
 			}
 
-			const persistToNote = (nextConfig: WorkspaceConfig) => {
-				if (!this.plugin.settings.persistBlockChanges) return;
-				const section = this.ctx.getSectionInfo(this.containerEl);
-				if (!section) return;
-				const file = this.plugin.app.vault.getAbstractFileByPath(this.ctx.sourcePath);
-				if (!(file instanceof TFile)) return;
+			let inlineAdapter: InlineItemsAdapter | null = null;
 
-				const nextYaml = serializeGridlineCodeBlock(
-					nextConfig,
-					effectiveOptions,
-					this.store?.getState().activeViewId,
-				);
-				void this.plugin.app.vault.process(file, (content) => {
-					const replaced = replaceCodeBlockInMarkdown(
-						content,
-						section.lineStart,
-						section.lineEnd,
-						nextYaml,
+			const schedulePersistToNote = (nextConfig?: WorkspaceConfig, nextItems?: InlineItemData[]) => {
+				if (!this.plugin.settings.persistBlockChanges) return;
+				if (this.persistTimer) clearTimeout(this.persistTimer);
+				this.persistTimer = setTimeout(() => {
+					const section = this.ctx.getSectionInfo(this.containerEl);
+					if (!section) return;
+					const file = this.plugin.app.vault.getAbstractFileByPath(this.ctx.sourcePath);
+					if (!(file instanceof TFile)) return;
+
+					const cfg = nextConfig ?? this.store?.getState().config ?? parsed.config;
+					const items = nextItems ?? inlineAdapter?.exportItems();
+					const nextYaml = serializeGridlineCodeBlock(
+						cfg,
+						effectiveOptions,
+						this.store?.getState().activeViewId,
+						items,
 					);
-					return replaced ?? content;
-				});
+					void this.plugin.app.vault.process(file, (content) => {
+						const replaced = replaceCodeBlockInMarkdown(
+							content,
+							section.lineStart,
+							section.lineEnd,
+							nextYaml,
+						);
+						return replaced ?? content;
+					});
+				}, 320);
 			};
 
+			// Default: self-contained plain-text inline items (never lists all vault files)
+			// Opt-in: vault mode only when user explicitly specifies `source:` or `mode: vault`
+			let adapter: DataSourceAdapter;
+			if (parsed.config.dataMode === 'vault') {
+				adapter = this.plugin.vaultAdapter;
+			} else {
+				inlineAdapter = new InlineItemsAdapter(parsed.config.items ?? [], (items) => {
+					schedulePersistToNote(undefined, items);
+				});
+				adapter = inlineAdapter;
+			}
+
 			const store = createWorkspaceStore({
-				adapter: this.plugin.vaultAdapter,
+				adapter,
 				initialConfig: parsed.config,
-				onConfigChange: persistToNote,
+				onConfigChange: (nextConfig) => schedulePersistToNote(nextConfig),
 			});
 			this.store = store;
 
@@ -99,7 +123,7 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 			this.root.render(
 				React.createElement(GridlineShell, {
 					store,
-					adapter: this.plugin.vaultAdapter,
+					adapter,
 					previewBridge: this.plugin.previewBridge,
 					toolbarMode: effectiveOptions.toolbar,
 					autoHeight: !effectiveOptions.height,
@@ -116,6 +140,7 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 	}
 
 	onunload(): void {
+		if (this.persistTimer) clearTimeout(this.persistTimer);
 		this.themeObserver?.disconnect();
 		this.themeObserver = null;
 		this.store?.getState().dispose();

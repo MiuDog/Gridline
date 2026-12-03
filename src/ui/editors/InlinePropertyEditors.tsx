@@ -40,17 +40,18 @@ export function SemanticBadge({
 		<span className={`gl-badge gl-badge-${color} ${className}`}>
 			<span className="truncate">{label}</span>
 			{onRemove && (
-				<button
-					type="button"
+				<span
+					role="button"
+					tabIndex={0}
 					onClick={(e) => {
 						e.stopPropagation();
 						onRemove();
 					}}
-					className="inline-flex items-center justify-center rounded hover:opacity-70"
+					className="inline-flex cursor-pointer items-center justify-center rounded hover:opacity-70"
 					aria-label={`Remove ${label}`}
 				>
 					<X className="h-3 w-3" />
-				</button>
+				</span>
 			)}
 		</span>
 	);
@@ -127,30 +128,37 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 
 	const portalContainer = typeof document !== 'undefined' ? getGridlinePortalContainer() : undefined;
 
-	// 1. Checkbox
+	// 1. Checkbox (flat div role="checkbox" — immune to 3D button rules)
 	if (schema.type === 'checkbox') {
 		const checked = value === true;
 		return (
-			<button
-				type="button"
+			<div
+				role="checkbox"
+				aria-checked={checked}
+				tabIndex={0}
 				onClick={(e) => {
 					e.stopPropagation();
 					onCommit(buildPatchForProperty(schema, !checked), `Toggle ${schema.label}`);
 				}}
-				className="inline-flex h-5 w-5 items-center justify-center rounded border transition-colors"
+				onKeyDown={(e) => {
+					if (e.key === 'Enter' || e.key === ' ') {
+						e.preventDefault();
+						onCommit(buildPatchForProperty(schema, !checked), `Toggle ${schema.label}`);
+					}
+				}}
+				className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded border transition-colors"
 				style={{
 					borderColor: checked ? 'var(--gl-accent)' : 'var(--gl-border-strong)',
 					backgroundColor: checked ? 'var(--gl-accent)' : 'transparent',
 					color: '#ffffff',
 				}}
-				aria-label={schema.label}
 			>
-				{checked && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
-			</button>
+				{checked && <Check className="h-3 w-3 stroke-[2.5]" />}
+			</div>
 		);
 	}
 
-	// 2. Progress (tasks read-only or editable number)
+	// 2. Progress
 	if (schema.type === 'progress') {
 		const isTasks = schema.progressSource === 'tasks';
 		const pct =
@@ -166,7 +174,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 
 		if (isTasks) {
 			return (
-				<div className="flex w-full items-center gap-2">
+				<div className="flex w-full items-center gap-2 px-1">
 					<div
 						className="h-1.5 flex-1 overflow-hidden rounded-full"
 						style={{ backgroundColor: 'var(--gl-border)' }}
@@ -180,7 +188,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 						/>
 					</div>
 					<span className="shrink-0 text-[11px] tabular-nums" style={{ color: 'var(--gl-text-muted)' }}>
-						{fraction ? `${fraction}` : '—'}
+						{fraction ?? '—'}
 					</span>
 				</div>
 			);
@@ -189,7 +197,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 		return (
 			<Popover.Root open={open} onOpenChange={setOpen}>
 				<Popover.Trigger asChild>
-					<button type="button" className="flex w-full items-center gap-2 py-0.5 text-left">
+					<div role="button" tabIndex={0} className="gl-cell-trigger">
 						<div
 							className="h-1.5 flex-1 overflow-hidden rounded-full"
 							style={{ backgroundColor: 'var(--gl-border)' }}
@@ -202,7 +210,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 						<span className="text-[11px] tabular-nums" style={{ color: 'var(--gl-text-muted)' }}>
 							{pct}%
 						</span>
-					</button>
+					</div>
 				</Popover.Trigger>
 				<Popover.Portal container={portalContainer}>
 					<Popover.Content className="gl-popover w-52 p-3" sideOffset={4} align="start">
@@ -289,10 +297,11 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 				}}
 			>
 				<Popover.Trigger asChild>
-					<button
-						type="button"
+					<div
+						role="button"
+						tabIndex={0}
 						onClick={(e) => e.stopPropagation()}
-						className="flex min-h-[24px] w-full flex-wrap items-center gap-1 rounded px-1 py-0.5 text-left hover:bg-[var(--gl-surface-hover)]"
+						className="gl-cell-trigger"
 					>
 						{currentValues.length === 0 ? (
 							<span className="text-xs" style={{ color: 'var(--gl-text-faint)' }}>
@@ -310,7 +319,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 								);
 							})
 						)}
-					</button>
+					</div>
 				</Popover.Trigger>
 				<Popover.Portal container={portalContainer}>
 					<Popover.Content
@@ -344,41 +353,38 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 							{filteredOptions.map((opt) => {
 								const active = currentValues.includes(opt.value);
 								return (
-									<button
+									<div
 										key={opt.value}
-										type="button"
+										role="button"
+										tabIndex={0}
 										onClick={() => selectValue(opt.value)}
-										className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left hover:bg-[var(--gl-surface-hover)]"
+										className="gl-menu-item"
 									>
 										<SemanticBadge label={opt.label ?? opt.value} color={opt.color} />
 										{active && <Check className="h-3.5 w-3.5" style={{ color: 'var(--gl-accent)' }} />}
-									</button>
+									</div>
 								);
 							})}
 
 							{canCreate && (
-								<button
-									type="button"
-									onClick={createAndSelect}
-									className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-xs hover:bg-[var(--gl-surface-hover)]"
-								>
-									<Plus className="h-3.5 w-3.5" style={{ color: 'var(--gl-accent)' }} />
-									<span>Create</span>
-									<SemanticBadge
-										label={search.trim()}
-										color={pickDeterministicColor(search.trim())}
-									/>
-								</button>
+								<div role="button" tabIndex={0} onClick={createAndSelect} className="gl-menu-item">
+									<span className="inline-flex items-center gap-1.5">
+										<Plus className="h-3.5 w-3.5" style={{ color: 'var(--gl-accent)' }} />
+										<span>Create</span>
+										<SemanticBadge
+											label={search.trim()}
+											color={pickDeterministicColor(search.trim())}
+										/>
+									</span>
+								</div>
 							)}
 						</div>
 
 						{currentValues.length > 0 && (
-							<div
-								className="mt-1.5 border-t pt-1"
-								style={{ borderColor: 'var(--gl-border)' }}
-							>
-								<button
-									type="button"
+							<div className="mt-1.5 border-t pt-1" style={{ borderColor: 'var(--gl-border)' }}>
+								<div
+									role="button"
+									tabIndex={0}
 									onClick={() => {
 										onCommit(
 											buildPatchForProperty(schema, isMulti ? [] : null),
@@ -386,12 +392,14 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 										);
 										setOpen(false);
 									}}
-									className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-xs hover:bg-[var(--gl-surface-hover)]"
+									className="gl-menu-item"
 									style={{ color: 'var(--gl-text-muted)' }}
 								>
-									<X className="h-3.5 w-3.5" />
-									<span>Clear value</span>
-								</button>
+									<span className="inline-flex items-center gap-1.5">
+										<X className="h-3.5 w-3.5" />
+										Clear value
+									</span>
+								</div>
 							</div>
 						)}
 					</Popover.Content>
@@ -412,10 +420,11 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 				}}
 			>
 				<Popover.Trigger asChild>
-					<button
-						type="button"
+					<div
+						role="button"
+						tabIndex={0}
 						onClick={(e) => e.stopPropagation()}
-						className="inline-flex min-h-[24px] w-full items-center gap-1.5 rounded px-1 py-0.5 text-left text-xs tabular-nums hover:bg-[var(--gl-surface-hover)]"
+						className="gl-cell-trigger text-xs tabular-nums"
 						style={{ color: dateStr ? 'var(--gl-text)' : 'var(--gl-text-faint)' }}
 					>
 						{dateStr ? (
@@ -426,7 +435,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 						) : (
 							<span>{compact ? '—' : 'Set date…'}</span>
 						)}
-					</button>
+					</div>
 				</Popover.Trigger>
 				<Popover.Portal container={portalContainer}>
 					<Popover.Content
@@ -461,9 +470,10 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 								{ label: '+3 Days', offset: 3 },
 								{ label: '+7 Days', offset: 7 },
 							].map((preset) => (
-								<button
+								<div
 									key={preset.label}
-									type="button"
+									role="button"
+									tabIndex={0}
 									onClick={() => {
 										onCommit(
 											buildPatchForProperty(schema, formatIsoDateOffset(preset.offset)),
@@ -471,25 +481,25 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 										);
 										setOpen(false);
 									}}
-									className="rounded border px-2 py-1 text-xs hover:bg-[var(--gl-surface-hover)]"
+									className="gl-flat justify-center border"
 									style={{ borderColor: 'var(--gl-border)' }}
 								>
 									{preset.label}
-								</button>
+								</div>
 							))}
 						</div>
 						{dateStr && (
-							<button
-								type="button"
+							<div
+								role="button"
+								tabIndex={0}
 								onClick={() => {
 									onCommit(buildPatchForProperty(schema, null), `Clear ${schema.label}`);
 									setOpen(false);
 								}}
-								className="mt-2 w-full rounded px-2 py-1 text-center text-xs hover:bg-[var(--gl-surface-hover)]"
-								style={{ color: 'var(--gl-text-muted)' }}
+								className="gl-flat mt-2 w-full justify-center"
 							>
 								Clear date
-							</button>
+							</div>
 						)}
 					</Popover.Content>
 				</Popover.Portal>
@@ -497,7 +507,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 		);
 	}
 
-	// 5. Date Range (dual flat keys: start + due)
+	// 5. Date Range
 	if (schema.type === 'date_range') {
 		const range: DateRangeValue = isDateRangeValue(value) ? value : { start: null, end: null };
 		const display =
@@ -518,14 +528,15 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 				}}
 			>
 				<Popover.Trigger asChild>
-					<button
-						type="button"
+					<div
+						role="button"
+						tabIndex={0}
 						onClick={(e) => e.stopPropagation()}
-						className="inline-flex min-h-[24px] w-full items-center gap-1 rounded px-1 py-0.5 text-left text-xs tabular-nums hover:bg-[var(--gl-surface-hover)]"
+						className="gl-cell-trigger text-xs tabular-nums"
 						style={{ color: display ? 'var(--gl-text)' : 'var(--gl-text-faint)' }}
 					>
 						<span className="truncate">{display || (compact ? '—' : 'Set range…')}</span>
-					</button>
+					</div>
 				</Popover.Trigger>
 				<Popover.Portal container={portalContainer}>
 					<Popover.Content
@@ -580,7 +591,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 		);
 	}
 
-	// 6. Relation (Wikilinks)
+	// 6. Relation
 	if (schema.type === 'relation') {
 		const links = Array.isArray(value) ? value : [];
 		const knownTargets = useMemo(() => {
@@ -590,7 +601,6 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 				if (Array.isArray(relVal)) {
 					for (const item of relVal) set.add(extractWikilinkLabel(item));
 				}
-				set.add(r.name);
 			}
 			return Array.from(set).filter((name) =>
 				search.trim() ? name.toLowerCase().includes(search.trim().toLowerCase()) : true,
@@ -620,31 +630,24 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 				}}
 			>
 				<Popover.Trigger asChild>
-					<button
-						type="button"
-						onClick={(e) => e.stopPropagation()}
-						className="flex min-h-[24px] w-full flex-wrap items-center gap-1 rounded px-1 py-0.5 text-left hover:bg-[var(--gl-surface-hover)]"
-					>
+					<div role="button" tabIndex={0} onClick={(e) => e.stopPropagation()} className="gl-cell-trigger">
 						{links.length === 0 ? (
 							<span className="text-xs" style={{ color: 'var(--gl-text-faint)' }}>
-								{compact ? '—' : 'Link note…'}
+								{compact ? '—' : 'Link [[Note]]…'}
 							</span>
 						) : (
 							links.map((link) => (
 								<span
 									key={link}
 									className="inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]"
-									style={{
-										borderColor: 'var(--gl-border)',
-										backgroundColor: 'var(--gl-surface)',
-									}}
+									style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
 								>
 									<Link2 className="h-3 w-3 shrink-0 opacity-60" />
 									<span className="truncate">{extractWikilinkLabel(link)}</span>
 								</span>
 							))
 						)}
-					</button>
+					</div>
 				</Popover.Trigger>
 				<Popover.Portal container={portalContainer}>
 					<Popover.Content
@@ -669,7 +672,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 										setSearch('');
 									}
 								}}
-								placeholder="Link [[Note]]…"
+								placeholder="Type [[Note]] and Enter…"
 								className="w-full bg-transparent text-xs outline-none"
 								autoFocus
 							/>
@@ -680,15 +683,10 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 									(l) => extractWikilinkLabel(l).toLowerCase() === name.toLowerCase(),
 								);
 								return (
-									<button
-										key={name}
-										type="button"
-										onClick={() => toggleLink(name)}
-										className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--gl-surface-hover)]"
-									>
+									<div key={name} role="button" tabIndex={0} onClick={() => toggleLink(name)} className="gl-menu-item">
 										<span className="truncate">{name}</span>
 										{active && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--gl-accent)' }} />}
-									</button>
+									</div>
 								);
 							})}
 						</div>
@@ -698,7 +696,7 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 		);
 	}
 
-	// 7. File Meta (read-only)
+	// 7. File Meta
 	if (schema.type === 'file_meta') {
 		const text =
 			typeof value === 'number'
@@ -707,13 +705,13 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 					? value.join(', ')
 					: String(value ?? '—');
 		return (
-			<span className="truncate text-xs" style={{ color: 'var(--gl-text-muted)' }}>
+			<span className="truncate px-1 text-xs" style={{ color: 'var(--gl-text-muted)' }}>
 				{text || '—'}
 			</span>
 		);
 	}
 
-	// 8. Number / Text / URL inline input
+	// 8. Number / Text / URL
 	const isNumber = schema.type === 'number';
 	const isUrl = schema.type === 'url';
 	const displayText =
@@ -764,17 +762,14 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 				}}
 				onClick={(e) => e.stopPropagation()}
 				className="w-full rounded border px-1.5 py-0.5 text-xs outline-none"
-				style={{
-					borderColor: 'var(--gl-accent)',
-					backgroundColor: 'var(--gl-bg)',
-				}}
+				style={{ borderColor: 'var(--gl-accent)', backgroundColor: 'var(--gl-bg)' }}
 			/>
 		);
 	}
 
 	if (isUrl && displayText) {
 		return (
-			<div className="group flex items-center gap-1 truncate">
+			<div className="group flex items-center gap-1 truncate px-1">
 				<a
 					href={displayText}
 					target="_blank"
@@ -786,28 +781,27 @@ export const InlinePropertyEditor: React.FC<PropertyCellProps> = ({
 					<span className="truncate">{displayText}</span>
 					<ExternalLink className="h-3 w-3 shrink-0" />
 				</a>
-				<button
-					type="button"
+				<span
+					role="button"
+					tabIndex={0}
 					onClick={startTextEdit}
-					className="ml-auto hidden rounded px-1 text-[10px] group-hover:inline-block"
-					style={{ backgroundColor: 'var(--gl-surface-hover)', color: 'var(--gl-text-muted)' }}
+					className="gl-flat ml-auto hidden text-[10px] group-hover:inline-flex"
 				>
 					Edit
-				</button>
+				</span>
 			</div>
 		);
 	}
 
 	return (
-		<button
-			type="button"
+		<div
+			role="button"
+			tabIndex={0}
 			onClick={startTextEdit}
-			className={`flex min-h-[24px] w-full items-center rounded px-1 py-0.5 text-left text-xs hover:bg-[var(--gl-surface-hover)] ${
-				isNumber ? 'justify-end tabular-nums' : ''
-			}`}
+			className={`gl-cell-trigger text-xs ${isNumber ? 'justify-end tabular-nums' : ''}`}
 			style={{ color: displayText ? 'var(--gl-text)' : 'var(--gl-text-faint)' }}
 		>
 			<span className="truncate">{displayText || (compact ? '—' : 'Empty')}</span>
-		</button>
+		</div>
 	);
 };

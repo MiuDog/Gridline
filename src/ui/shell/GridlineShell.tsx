@@ -6,6 +6,7 @@ import {
 	buildMergedSchema,
 	createSchemaMap,
 	executeQueryPipeline,
+	type CalendarViewConfig,
 	type DataSourceAdapter,
 	type MatrixViewConfig,
 	type NotePreviewBridge,
@@ -17,6 +18,7 @@ import type { WorkspaceStoreApi } from '@ui/store/createWorkspaceStore';
 import { ViewControlBar } from './ViewControlBar';
 import { TableView } from '@ui/views/table/TableView';
 import { MatrixView } from '@ui/views/matrix/MatrixView';
+import { CalendarView } from '@ui/views/calendar/CalendarView';
 import { SidePeekDrawer } from '@ui/sidepeek/SidePeekDrawer';
 import { getGridlinePortalContainer } from '@ui/components/portal';
 
@@ -101,7 +103,6 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 		[sidePeekRecordId, effectiveRecords],
 	);
 
-	// Scoped keyboard shortcuts: only fire on the focused inline block or open Side Peek
 	useEffect(() => {
 		const onKeyDown = (e: KeyboardEvent) => {
 			const activeEl = document.activeElement;
@@ -120,11 +121,8 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 
 			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !isInput) {
 				e.preventDefault();
-				if (e.shiftKey) {
-					void store.getState().redo();
-				} else {
-					void store.getState().undo();
-				}
+				if (e.shiftKey) void store.getState().redo();
+				else void store.getState().undo();
 				return;
 			}
 
@@ -163,10 +161,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 		store.getState().updateSchema((prev) =>
 			prev.map((s) =>
 				s.id === schemaId
-					? {
-							...s,
-							options: [...(s.options ?? []), option],
-						}
+					? { ...s, options: [...(s.options ?? []), option] }
 					: s,
 			),
 		);
@@ -177,12 +172,10 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 	return (
 		<div
 			ref={shellRef}
-			className={`gl-root gl-inline-block relative flex w-full flex-col overflow-hidden rounded-lg border ${
+			className={`gl-root gl-inline-block relative flex w-full flex-col overflow-hidden ${
 				autoHeight ? '' : 'h-full'
 			} ${themeClass ?? ''}`}
-			style={{ borderColor: 'var(--gl-border)' }}
 		>
-			{/* Quiet document-native inline toolbar */}
 			{toolbarMode !== 'hidden' && (
 				<ViewControlBar
 					views={config.views}
@@ -208,7 +201,6 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 				/>
 			)}
 
-			{/* Active Inline Widget Surface */}
 			{activeView.type === 'table' ? (
 				<TableView
 					records={queryResult.records}
@@ -218,9 +210,11 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					selectedIds={selectedIds}
 					autoHeight={autoHeight}
 					maxHeight={maxHeight}
+					previewBridge={previewBridge}
 					onToggleSelect={state.toggleSelectRecord}
 					onSetSelectedIds={state.setSelectedIds}
 					onOpenSidePeek={state.openSidePeek}
+					onRenameRecord={(id, title) => void state.renameRecord(id, title)}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
 					onBatchPatch={(items, label) => void state.applyBatchPatch(items, label)}
 					onDeleteRecords={(ids) => void state.deleteRecords(ids)}
@@ -232,11 +226,27 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					}
 					onAddSelectOption={handleAddSelectOption}
 				/>
+			) : activeView.type === 'calendar' ? (
+				<CalendarView
+					records={queryResult.records}
+					schemas={mergedSchema}
+					view={activeView as CalendarViewConfig}
+					previewBridge={previewBridge}
+					onOpenSidePeek={state.openSidePeek}
+					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
+					onCreateRecord={(props) => void state.createNewRecord({ properties: props })}
+					onUpdateView={(updater) =>
+						state.updateViewConfig(activeView.id, (v) =>
+							v.type === 'calendar' ? updater(v) : v,
+						)
+					}
+				/>
 			) : (
 				<MatrixView
 					records={queryResult.records}
 					schemas={mergedSchema}
 					view={activeView as MatrixViewConfig}
+					previewBridge={previewBridge}
 					onOpenSidePeek={state.openSidePeek}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
 					onCreateRecord={(props) => void state.createNewRecord({ properties: props })}
@@ -248,7 +258,6 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 				/>
 			)}
 
-			{/* Portal-rendered Side Peek Drawer (never clipped by Obsidian note containers) */}
 			{sidePeekRecord &&
 				portalContainer &&
 				createPortal(
@@ -280,12 +289,11 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					portalContainer,
 				)}
 
-			{/* Portal-rendered Toast Feedback with Instant Undo */}
 			{toast &&
 				portalContainer &&
 				createPortal(
 					<div
-						className="gl-popover fixed bottom-4 right-4 z-50 flex items-center gap-2.5 px-3 py-2 text-xs"
+						className="gl-popover fixed bottom-4 right-4 z-50 flex items-center gap-2 px-3 py-2 text-xs"
 						style={
 							toast.kind === 'error'
 								? { borderColor: 'var(--gl-tag-red-fg)', color: 'var(--gl-tag-red-fg)' }
@@ -294,23 +302,20 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					>
 						<span>{toast.text}</span>
 						{toast.canUndo && (
-							<button
-								type="button"
+							<div
+								role="button"
+								tabIndex={0}
 								onClick={() => void state.undo()}
-								className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold hover:bg-[var(--gl-surface-hover)]"
-								style={{ color: 'var(--gl-accent)' }}
+								className="gl-flat"
+								data-active="true"
 							>
 								<Undo2 className="h-3 w-3" />
 								Undo
-							</button>
+							</div>
 						)}
-						<button
-							type="button"
-							onClick={state.dismissToast}
-							className="rounded p-0.5 hover:bg-[var(--gl-surface-hover)]"
-						>
+						<div role="button" tabIndex={0} onClick={state.dismissToast} className="gl-flat-icon">
 							<X className="h-3 w-3" />
-						</button>
+						</div>
 					</div>,
 					portalContainer,
 				)}

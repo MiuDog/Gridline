@@ -24,7 +24,6 @@ export default class GridlinePlugin extends Plugin {
 		this.vaultAdapter = new ObsidianVaultAdapter(this.app as unknown as ObsidianHostAppLike);
 		this.previewBridge = new ObsidianNotePreviewBridge(this.app);
 
-		// Primary surface: inline ```gridline code blocks inside native Markdown notes
 		this.registerMarkdownCodeBlockProcessor('gridline', (source, el, ctx) => {
 			ctx.addChild(new GridlineEmbedChild(el, source, ctx, this));
 		});
@@ -38,8 +37,16 @@ export default class GridlinePlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'insert-calendar-block',
+			name: 'Insert Calendar block in current note',
+			editorCallback: (editor: Editor) => {
+				this.insertSnippetAtCursor(editor, 'calendar');
+			},
+		});
+
+		this.addCommand({
 			id: 'insert-eisenhower-matrix-block',
-			name: 'Insert 2×2 Priority Matrix (Eisenhower) in current note',
+			name: 'Insert 2×2 Coordinate Matrix (Urgent × Important) in current note',
 			editorCallback: (editor: Editor) => {
 				this.insertSnippetAtCursor(editor, 'eisenhower');
 			},
@@ -47,7 +54,7 @@ export default class GridlinePlugin extends Plugin {
 
 		this.addCommand({
 			id: 'insert-impact-effort-matrix-block',
-			name: 'Insert 2×2 Matrix (Impact × Effort) in current note',
+			name: 'Insert 2×2 Coordinate Matrix (Impact × Effort) in current note',
 			editorCallback: (editor: Editor) => {
 				this.insertSnippetAtCursor(editor, 'impact-effort');
 			},
@@ -62,7 +69,7 @@ export default class GridlinePlugin extends Plugin {
 
 	private insertSnippetAtCursor(
 		editor: Editor,
-		kind: 'table' | 'eisenhower' | 'impact-effort',
+		kind: 'table' | 'eisenhower' | 'impact-effort' | 'calendar',
 	): void {
 		const snippet = `\n${createInsertableSnippet(kind)}\n`;
 		editor.replaceSelection(snippet);

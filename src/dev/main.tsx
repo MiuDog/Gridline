@@ -6,7 +6,7 @@ import {
 	serializeGridlineCodeBlock,
 	type WorkspaceConfig,
 } from '@core/index';
-import { MockDataSourceAdapter } from '@adapters/MockDataSourceAdapter';
+import { InlineItemsAdapter } from '@adapters/InlineItemsAdapter';
 import { createWorkspaceStore } from '@ui/store/createWorkspaceStore';
 import { GridlineShell } from '@ui/shell/GridlineShell';
 import { syncPortalTheme } from '@ui/components/portal';
@@ -14,44 +14,98 @@ import '@ui/styles/gridline.css';
 
 const MATRIX_SNIPPET = `type: matrix
 preset: eisenhower
-title: 本週決策四象限
+title: Priority Coordinate Plane
+items:
+  - title: "Finalize [[Gridline Architecture]]"
+    x: 62
+    y: 70
+    status: doing
+  - title: "Design Calendar drag-reschedule"
+    x: -45
+    y: 65
+    status: todo
+  - title: "Reply to QA feedback"
+    x: 55
+    y: -38
+    status: todo
+  - title: "Archive old screenshots"
+    x: -60
+    y: -55
+    status: done
+`;
+
+const CALENDAR_SNIPPET = `type: calendar
+title: December Schedule
+items:
+  - title: "Ship [[Gridline 0.2.0]]"
+    due: 2026-12-03
+    status: doing
+  - title: "Review [[MicroStereo Theme]] tokens"
+    due: 2026-12-06
+    status: todo
+  - title: "Q4 Retrospective"
+    due: 2026-12-12
+    status: todo
 `;
 
 const TABLE_SNIPPET = `type: table
-title: 專案與任務總表
-maxHeight: 420
+title: Sprint Checklist
+items:
+  - title: "Flat controls immune to theme 3D buttons"
+    status: done
+    priority: high
+    due: 2026-12-03
+  - title: "Plain-text inline items + native [[Wikilink]]"
+    status: doing
+    priority: high
+    due: 2026-12-04
+  - title: "Hover-only outer border alignment"
+    status: done
+    priority: medium
+    due: 2026-12-03
 `;
 
-interface InlineNoteBlockProps {
-	adapter: MockDataSourceAdapter;
+const InlineDemoBlock: React.FC<{
 	initialYaml: string;
 	blockId: string;
 	theme: 'light' | 'dark';
-}
-
-const InlineNoteBlock: React.FC<InlineNoteBlockProps> = ({
-	adapter,
-	initialYaml,
-	blockId,
-	theme,
-}) => {
+}> = ({ initialYaml, blockId, theme }) => {
 	const parsed = useMemo(() => parseGridlineCodeBlock(initialYaml, blockId), [initialYaml, blockId]);
 	const [liveYaml, setLiveYaml] = useState(() =>
-		serializeGridlineCodeBlock(parsed.config, parsed.options),
+		serializeGridlineCodeBlock(parsed.config, parsed.options, undefined, parsed.config.items),
 	);
 	const [showSource, setShowSource] = useState(false);
 
-	const store = useMemo(
-		() =>
-			createWorkspaceStore({
-				adapter,
-				initialConfig: parsed.config,
-				onConfigChange: (nextConfig: WorkspaceConfig) => {
-					setLiveYaml(serializeGridlineCodeBlock(nextConfig, parsed.options));
-				},
-			}),
-		[adapter, parsed],
-	);
+	const { adapter, store } = useMemo(() => {
+		let storeRef: ReturnType<typeof createWorkspaceStore> | null = null;
+		const adp = new InlineItemsAdapter(parsed.config.items ?? [], (nextItems) => {
+			if (!storeRef) return;
+			setLiveYaml(
+				serializeGridlineCodeBlock(
+					storeRef.getState().config,
+					parsed.options,
+					storeRef.getState().activeViewId,
+					nextItems,
+				),
+			);
+		});
+		const st = createWorkspaceStore({
+			adapter: adp,
+			initialConfig: parsed.config,
+			onConfigChange: (nextConfig: WorkspaceConfig) => {
+				setLiveYaml(
+					serializeGridlineCodeBlock(
+						nextConfig,
+						parsed.options,
+						st.getState().activeViewId,
+						adp.exportItems(),
+					),
+				);
+			},
+		});
+		storeRef = st;
+		return { adapter: adp, store: st };
+	}, [parsed]);
 
 	useEffect(() => {
 		return () => store.getState().dispose();
@@ -59,16 +113,16 @@ const InlineNoteBlock: React.FC<InlineNoteBlockProps> = ({
 
 	return (
 		<div className="my-4">
-			<div className="mb-1 flex items-center justify-end">
-				<button
-					type="button"
+			<div className="mb-1 flex justify-end">
+				<div
+					role="button"
+					tabIndex={0}
 					onClick={() => setShowSource((v) => !v)}
-					className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] hover:bg-[var(--gl-surface-hover)]"
-					style={{ color: 'var(--gl-text-muted)' }}
+					className="gl-flat text-[11px]"
 				>
 					<Code2 className="h-3 w-3" />
-					<span>{showSource ? 'Hide ```gridline YAML' : 'Inspect ```gridline YAML'}</span>
-				</button>
+					<span>{showSource ? 'Hide YAML' : 'Inspect YAML'}</span>
+				</div>
 			</div>
 
 			{showSource && (
@@ -98,9 +152,8 @@ const InlineNoteBlock: React.FC<InlineNoteBlockProps> = ({
 };
 
 const NativeNoteSimulator: React.FC = () => {
-	const [theme, setTheme] = useState<'light' | 'dark'>('light');
+	const [theme, setTheme] = useState<'light' | 'dark'>('dark');
 	const [resetTick, setResetTick] = useState(0);
-	const adapter = useMemo(() => new MockDataSourceAdapter({ persistToStorage: true }), []);
 
 	useEffect(() => {
 		document.documentElement.classList.toggle('gl-theme-dark', theme === 'dark');
@@ -113,89 +166,50 @@ const NativeNoteSimulator: React.FC = () => {
 		<div
 			className={`gl-root min-h-screen w-full ${theme === 'dark' ? 'gl-theme-dark' : 'gl-theme-light'}`}
 		>
-			{/* Simulated Obsidian Top Tab Bar */}
 			<div
 				className="sticky top-0 z-20 flex items-center justify-between border-b px-4 py-2"
-				style={{
-					borderColor: 'var(--gl-border)',
-					backgroundColor: 'var(--gl-surface)',
-				}}
+				style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
 			>
 				<div className="flex items-center gap-2 text-xs">
 					<FileText className="h-3.5 w-3.5" style={{ color: 'var(--gl-accent)' }} />
-					<span className="font-medium">Dashboard / 2026-Q4 個人工作主頁.md</span>
-					<span
-						className="rounded px-1.5 py-0.5 text-[10px]"
-						style={{
-							backgroundColor: 'var(--gl-surface-hover)',
-							color: 'var(--gl-text-muted)',
-						}}
-					>
-						Native Note Simulator
-					</span>
+					<span className="font-medium">2026-12 Weekly Note.md</span>
 				</div>
-				<div className="flex items-center gap-1.5">
-					<button
-						type="button"
-						onClick={() => {
-							adapter.seedDemoData(true);
-							setResetTick((t) => t + 1);
-						}}
-						className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-[var(--gl-surface-hover)]"
-						style={{ borderColor: 'var(--gl-border)', color: 'var(--gl-text-muted)' }}
+				<div className="flex items-center gap-1">
+					<div
+						role="button"
+						tabIndex={0}
+						onClick={() => setResetTick((t) => t + 1)}
+						className="gl-flat"
 					>
 						<RotateCcw className="h-3.5 w-3.5" />
-						<span>Reset Demo</span>
-					</button>
-					<button
-						type="button"
+						<span>Reset</span>
+					</div>
+					<div
+						role="button"
+						tabIndex={0}
 						onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-						className="inline-flex h-7 w-7 items-center justify-center rounded-md border hover:bg-[var(--gl-surface-hover)]"
-						style={{ borderColor: 'var(--gl-border)', color: 'var(--gl-text-muted)' }}
-						title="Toggle Light / Dark"
+						className="gl-flat-icon"
+						title="Toggle theme"
 					>
 						{theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-					</button>
+					</div>
 				</div>
 			</div>
 
-			{/* Simulated Native Markdown Document Flow */}
-			<main className="mx-auto max-w-[1120px] px-6 py-8">
-				<h1 className="mb-2 text-2xl font-bold tracking-tight">2026-Q4 個人工作主頁</h1>
+			<main className="mx-auto max-w-[980px] px-6 py-8">
+				<h1 className="mb-2 text-2xl font-bold tracking-tight">2026-12 個人生產力筆記</h1>
 				<p className="mb-6 text-sm" style={{ color: 'var(--gl-text-muted)' }}>
-					這是一篇原生 Obsidian Markdown 筆記範例：你可以自由撰寫標題、段落與待辦，並在任意位置嵌入多個{' '}
-					<code>```gridline</code> 互動元件。試著拖曳下方四象限中的卡片，底部的表格會即時同步更新！
+					所有元件預設皆為純文字行內項目（不列出 Vault 檔案），僅在輸入 <code>[[筆記名]]</code> 時渲染為 Obsidian 原生連結；滑鼠移入元件時才浮現外框。
 				</p>
 
-				<h2 className="mb-1 text-base font-semibold">一、今日決策優先級（四象限元件）</h2>
-				<InlineNoteBlock
-					key={`matrix-${resetTick}`}
-					adapter={adapter}
-					initialYaml={MATRIX_SNIPPET}
-					blockId="demo-matrix"
-					theme={theme}
-				/>
+				<h2 className="mb-1 text-base font-semibold">一、數學座標四象限（雙擊網格新增、自由拖曳定位）</h2>
+				<InlineDemoBlock key={`m-${resetTick}`} initialYaml={MATRIX_SNIPPET} blockId="m1" theme={theme} />
 
-				<div
-					className="my-6 rounded-md border-l-2 px-4 py-3 text-xs"
-					style={{
-						borderColor: 'var(--gl-accent)',
-						backgroundColor: 'var(--gl-surface)',
-						color: 'var(--gl-text-muted)',
-					}}
-				>
-					<strong style={{ color: 'var(--gl-text)' }}>原生筆記區塊：</strong>
-					這裡是一般 Markdown 內文與 Callout。Gridline 元件僅負責提供互動與渲染能力，不接管你的筆記結構與檔案組織。
-				</div>
+				<h2 className="mb-1 mt-8 text-base font-semibold">二、月曆排程（拖曳事件改期、點擊日期 + 新增）</h2>
+				<InlineDemoBlock key={`c-${resetTick}`} initialYaml={CALENDAR_SNIPPET} blockId="c1" theme={theme} />
 
-				<h2 className="mb-1 text-base font-semibold">二、所有專案與任務進度（表格元件）</h2>
-				<InlineNoteBlock
-					key={`table-${resetTick}`}
-					adapter={adapter}
-					initialYaml={TABLE_SNIPPET}
-					blockId="demo-table"
-					theme={theme}
-				/>
+				<h2 className="mb-1 mt-8 text-base font-semibold">三、平面表格（純平面儲存格、雙擊直接改名）</h2>
+				<InlineDemoBlock key={`t-${resetTick}`} initialYaml={TABLE_SNIPPET} blockId="t1" theme={theme} />
 			</main>
 		</div>
 	);

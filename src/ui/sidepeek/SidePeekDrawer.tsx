@@ -206,26 +206,26 @@ export const SidePeekDrawer: React.FC<SidePeekDrawerProps> = ({
 					style={{ borderColor: 'var(--gl-border)' }}
 				>
 					<div className="flex items-center gap-1">
-						<button
-							type="button"
-							disabled={!hasPrev}
-							onClick={onPrev}
-							title="Previous record (Alt+↑)"
-							className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--gl-surface-hover)]"
-							style={{ color: 'var(--gl-text-muted)' }}
+						<div
+							role="button"
+							tabIndex={0}
+							aria-disabled={!hasPrev}
+							onClick={() => hasPrev && onPrev()}
+							title="Previous item (Alt+↑)"
+							className="gl-flat-icon"
 						>
 							<ChevronUp className="h-4 w-4" />
-						</button>
-						<button
-							type="button"
-							disabled={!hasNext}
-							onClick={onNext}
-							title="Next record (Alt+↓)"
-							className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--gl-surface-hover)]"
-							style={{ color: 'var(--gl-text-muted)' }}
+						</div>
+						<div
+							role="button"
+							tabIndex={0}
+							aria-disabled={!hasNext}
+							onClick={() => hasNext && onNext()}
+							title="Next item (Alt+↓)"
+							className="gl-flat-icon"
 						>
 							<ChevronDown className="h-4 w-4" />
-						</button>
+						</div>
 						{record.folder && (
 							<span
 								className="ml-2 inline-flex items-center gap-1 text-[11px]"
@@ -238,39 +238,39 @@ export const SidePeekDrawer: React.FC<SidePeekDrawerProps> = ({
 					</div>
 
 					<div className="flex items-center gap-1">
-						{previewBridge?.isObsidianHost && (
-							<button
-								type="button"
+						{previewBridge?.isObsidianHost && record.path.endsWith('.md') && (
+							<div
+								role="button"
+								tabIndex={0}
 								onClick={() => previewBridge.openInHost(record.path, false)}
 								title="Open full note in Obsidian"
-								className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-[var(--gl-surface-hover)]"
-								style={{ color: 'var(--gl-text-muted)' }}
+								className="gl-flat"
 							>
 								<ExternalLink className="h-3.5 w-3.5" />
 								<span>Open note</span>
-							</button>
+							</div>
 						)}
-						<button
-							type="button"
+						<div
+							role="button"
+							tabIndex={0}
 							onClick={() => {
 								onDelete(record.id);
 								onClose();
 							}}
-							title="Move note to trash"
-							className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--gl-surface-hover)]"
-							style={{ color: 'var(--gl-text-muted)' }}
+							title="Delete item"
+							className="gl-flat-icon"
 						>
 							<Trash2 className="h-3.5 w-3.5" />
-						</button>
-						<button
-							type="button"
+						</div>
+						<div
+							role="button"
+							tabIndex={0}
 							onClick={onClose}
-							title="Close Side Peek (Esc)"
-							className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--gl-surface-hover)]"
-							style={{ color: 'var(--gl-text-muted)' }}
+							title="Close (Esc)"
+							className="gl-flat-icon"
 						>
 							<X className="h-4 w-4" />
-						</button>
+						</div>
 					</div>
 				</div>
 
@@ -318,18 +318,14 @@ export const SidePeekDrawer: React.FC<SidePeekDrawerProps> = ({
 						<div className="pt-1">
 							<Popover.Root open={newPropOpen} onOpenChange={setNewPropOpen}>
 								<Popover.Trigger asChild>
-									<button
-										type="button"
-										className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs hover:bg-[var(--gl-surface-hover)]"
-										style={{ color: 'var(--gl-text-muted)' }}
-									>
+									<div role="button" tabIndex={0} className="gl-flat">
 										<Plus className="h-3.5 w-3.5" />
 										<span>Add property</span>
-									</button>
+									</div>
 								</Popover.Trigger>
 								<Popover.Portal container={portalContainer}>
 									<Popover.Content className="gl-popover w-64 space-y-2 p-3" align="start" sideOffset={4}>
-										<div className="text-xs font-semibold">New Frontmatter Property</div>
+										<div className="text-xs font-semibold">New Property</div>
 										<input
 											type="text"
 											value={newPropName}
@@ -361,14 +357,14 @@ export const SidePeekDrawer: React.FC<SidePeekDrawerProps> = ({
 											<option value="relation">Relation ([[Wikilink]])</option>
 											<option value="url">URL</option>
 										</select>
-										<button
-											type="button"
+										<div
+											role="button"
+											tabIndex={0}
 											onClick={handleAddProperty}
-											className="w-full rounded py-1.5 text-xs font-medium text-white"
-											style={{ backgroundColor: 'var(--gl-accent)' }}
+											className="gl-flat-accent w-full justify-center"
 										>
 											Create Property
-										</button>
+										</div>
 									</Popover.Content>
 								</Popover.Portal>
 							</Popover.Root>
@@ -379,18 +375,18 @@ export const SidePeekDrawer: React.FC<SidePeekDrawerProps> = ({
 					<div className="pt-4">
 						<div className="mb-2 flex items-center justify-between">
 							<span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gl-text-faint)' }}>
-								Note Content
+								Notes
 							</span>
 							{!previewBridge?.isObsidianHost && adapter.writeNoteBody && (
-								<button
-									type="button"
+								<div
+									role="button"
+									tabIndex={0}
 									onClick={() => setEditingBody((v) => !v)}
-									className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs hover:bg-[var(--gl-surface-hover)]"
-									style={{ color: 'var(--gl-text-muted)' }}
+									className="gl-flat"
 								>
 									<Pencil className="h-3 w-3" />
-									<span>{editingBody ? 'Preview' : 'Edit Markdown'}</span>
-								</button>
+									<span>{editingBody ? 'Preview' : 'Edit'}</span>
+								</div>
 							)}
 						</div>
 

@@ -369,5 +369,19 @@ source:
 		// Refuses to touch non-gridline fences
 		expect(replaceCodeBlockInMarkdown(note, 0, 2, 'bad')).toBeNull();
 		expect(createInsertableSnippet('eisenhower')).toContain('preset: eisenhower');
+		expect(createInsertableSnippet('calendar')).toContain('type: calendar');
+	});
+
+	it('defaults new blocks to inline plain-text mode with empty items (never dumps vault files)', () => {
+		const freshTable = parseGridlineCodeBlock('type: table\ntitle: Tasks\n');
+		expect(freshTable.config.dataMode).toBe('inline');
+		expect(freshTable.config.items).toEqual([]);
+
+		const freshCal = parseGridlineCodeBlock('type: calendar\ntitle: Schedule\n');
+		expect(freshCal.config.dataMode).toBe('inline');
+		expect(freshCal.config.views[0].type).toBe('calendar');
+
+		const optInVault = parseGridlineCodeBlock('type: table\nsource:\n  folders: ["Projects"]\n');
+		expect(optInVault.config.dataMode).toBe('vault');
 	});
 });

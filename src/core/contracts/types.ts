@@ -180,7 +180,7 @@ export type AggregationType =
 	| 'max'
 	| 'percent_checked';
 
-export type ViewType = 'table' | 'matrix';
+export type ViewType = 'table' | 'matrix' | 'calendar';
 
 export interface BaseViewConfig {
 	id: string;
@@ -256,13 +256,31 @@ export interface MatrixViewConfig extends BaseViewConfig {
 	showUnassignedTray: boolean;
 }
 
-export type ViewConfig = TableViewConfig | MatrixViewConfig;
+export interface CalendarViewConfig extends BaseViewConfig {
+	type: 'calendar';
+	datePropertyId: string;
+	endDatePropertyId?: string;
+	weekStartsOn: 0 | 1;
+}
+
+export type ViewConfig = TableViewConfig | MatrixViewConfig | CalendarViewConfig;
+
+export interface InlineItemData {
+	id?: string;
+	title: string;
+	body?: string;
+	[key: string]: PropertyValue | undefined;
+}
 
 export interface WorkspaceConfig {
 	schemaVersion: 1;
 	id: string;
 	title: string;
 	icon?: string;
+	/** 'inline' stores plain-text items inside the code block (default); 'vault' queries vault files */
+	dataMode?: 'inline' | 'vault';
+	/** Plain-text items when dataMode === 'inline' */
+	items?: InlineItemData[];
 	source: DataSourceScope;
 	schema: PropertySchema[];
 	views: ViewConfig[];
