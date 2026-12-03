@@ -41,6 +41,7 @@ export interface StoredWidgetDocument {
 export class PluginWidgetStore {
 	private readonly app: App;
 	private readonly widgetsDir: string;
+	private readonly cache = new Map<string, StoredWidgetDocument>();
 	private readonly listeners = new Map<string, Set<(doc: StoredWidgetDocument) => void>>();
 
 	constructor(app: App, pluginDir?: string) {
@@ -136,6 +137,9 @@ export class PluginWidgetStore {
 	}
 
 	async loadWidget(widgetId: string): Promise<StoredWidgetDocument | null> {
+		const cached = this.cache.get(widgetId);
+		if (cached) return cached;
+
 		const path = this.getWidgetPath(widgetId);
 		const adapter = this.app.vault.adapter;
 		if (!(await adapter.exists(path))) {
@@ -145,6 +149,7 @@ export class PluginWidgetStore {
 			const raw = await adapter.read(path);
 			const parsed = JSON.parse(raw) as StoredWidgetDocument;
 			if (!parsed || !parsed.config) return null;
+			this.cache.set(widgetId, parsed);
 			return parsed;
 		} catch {
 			return null;
@@ -152,16 +157,18 @@ export class PluginWidgetStore {
 	}
 
 	async saveWidget(doc: StoredWidgetDocument): Promise<void> {
-		await this.ensureDir();
-		const path = this.getWidgetPath(doc.id);
 		const payload: StoredWidgetDocument = {
 			...doc,
 			updatedAt: Date.now(),
 		};
-		await this.app.vault.adapter.write(path, JSON.stringify(payload, null, 2));
+		// Update in-memory cache and notify other mounted instances (e.g. Reading View <-> Live Preview) immediately
+		this.cache.set(doc.id, payload);
 		for (const cb of this.listeners.get(doc.id) ?? []) {
 			cb(payload);
 		}
+		await this.ensureDir();
+		const path = this.getWidgetPath(doc.id);
+		await this.app.vault.adapter.write(path, JSON.stringify(payload, null, 2));
 	}
 
 	subscribe(widgetId: string, cb: (doc: StoredWidgetDocument) => void): () => void {

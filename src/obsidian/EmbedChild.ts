@@ -35,7 +35,7 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 	private store: WorkspaceStoreApi | null = null;
 	private themeObserver: MutationObserver | null = null;
 	private unsubscribeSettings: (() => void) | null = null;
-	private saveTimer: ReturnType<typeof setTimeout> | null = null;
+	private unsubscribeWidget: (() => void) | null = null;
 	private disposed = false;
 
 	constructor(
@@ -122,17 +122,20 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 				hostEl.style.maxHeight = `${effectiveOptions.maxHeight}px`;
 			}
 
-			const scheduleSaveWidgetConfig = (nextConfig: WorkspaceConfig) => {
-				if (this.saveTimer) clearTimeout(this.saveTimer);
-				this.saveTimer = setTimeout(() => {
-					void this.plugin.widgetStore.saveWidget({
+			let savingSelf = false;
+			const persistWidgetConfig = (nextConfig: WorkspaceConfig) => {
+				savingSelf = true;
+				void this.plugin.widgetStore
+					.saveWidget({
 						schemaVersion: 1,
 						id: activeDoc.id,
 						config: nextConfig,
 						options: effectiveOptions,
 						updatedAt: Date.now(),
+					})
+					.finally(() => {
+						savingSelf = false;
 					});
-				}, 220);
 			};
 
 			// Every widget shares the single plugin-owned PluginNodeStore (decoupled from Vault)
@@ -140,12 +143,18 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 			const store = createWorkspaceStore({
 				adapter: this.plugin.nodeStore,
 				initialConfig: activeDoc.config,
-				onConfigChange: scheduleSaveWidgetConfig,
+				onConfigChange: persistWidgetConfig,
 				onInspectRecord: (recordId, schemas) => {
 					void this.plugin.inspectNode(recordId, schemas);
 				},
 			});
 			this.store = store;
+
+			// Keep Reading View, Live Preview, and split panes showing the same widget ID in sync
+			this.unsubscribeWidget = this.plugin.widgetStore.subscribe(activeDoc.id, (updatedDoc) => {
+				if (this.disposed || savingSelf) return;
+				store.getState().syncExternalConfig(updatedDoc.config);
+			});
 
 			this.themeObserver = new MutationObserver(() => syncPortalTheme());
 			this.themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
@@ -221,7 +230,8 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 
 	onunload(): void {
 		this.disposed = true;
-		if (this.saveTimer) clearTimeout(this.saveTimer);
+		this.unsubscribeWidget?.();
+		this.unsubscribeWidget = null;
 		this.unsubscribeSettings?.();
 		this.unsubscribeSettings = null;
 		this.themeObserver?.disconnect();

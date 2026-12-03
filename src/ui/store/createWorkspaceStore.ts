@@ -83,6 +83,7 @@ export interface WorkspaceStoreState {
 	updateSchema(updater: (schema: PropertySchema[]) => PropertySchema[]): void;
 	addCustomProperty(schema: PropertySchema): void;
 	deleteCustomProperty(propertyId: string): void;
+	syncExternalConfig(nextConfig: WorkspaceConfig): void;
 	reloadSnapshot(): void;
 	dispose(): void;
 }
@@ -105,18 +106,32 @@ export function createWorkspaceStore(options: {
 	let unsubscribeUndo: Unsubscribe | null = null;
 	let toastTimer: ReturnType<typeof setTimeout> | null = null;
 	let configSaveTimer: ReturnType<typeof setTimeout> | null = null;
+	let pendingConfig: WorkspaceConfig | null = null;
 
 	const resolvedDefaultView =
 		options.initialViewId && initialConfig.views.some((v) => v.id === options.initialViewId)
 			? options.initialViewId
 			: initialConfig.defaultViewId;
 
+	const flushPendingConfig = () => {
+		if (configSaveTimer) {
+			clearTimeout(configSaveTimer);
+			configSaveTimer = null;
+		}
+		if (pendingConfig && onConfigChange) {
+			const toSave = pendingConfig;
+			pendingConfig = null;
+			onConfigChange(toSave);
+		}
+	};
+
 	const scheduleConfigPersist = (nextConfig: WorkspaceConfig) => {
 		if (!onConfigChange) return;
+		pendingConfig = nextConfig;
 		if (configSaveTimer) clearTimeout(configSaveTimer);
 		configSaveTimer = setTimeout(() => {
-			onConfigChange(nextConfig);
-		}, 280);
+			flushPendingConfig();
+		}, 120);
 	};
 
 	const store = createStore<WorkspaceStoreState>((set, get) => {
@@ -568,12 +583,23 @@ export function createWorkspaceStore(options: {
 				});
 			},
 
+			syncExternalConfig(nextConfig) {
+				set((state) => {
+					const activeStillExists = nextConfig.views.some((v) => v.id === state.activeViewId);
+					return {
+						config: nextConfig,
+						activeViewId: activeStillExists ? state.activeViewId : nextConfig.defaultViewId,
+					};
+				});
+			},
+
 			reloadSnapshot() {
 				const records = adapter.getSnapshot(get().config.source);
 				set({ rawRecords: records });
 			},
 
 			dispose() {
+				flushPendingConfig();
 				if (unsubscribe) {
 					unsubscribe();
 					unsubscribe = null;
@@ -583,7 +609,6 @@ export function createWorkspaceStore(options: {
 					unsubscribeUndo = null;
 				}
 				if (toastTimer) clearTimeout(toastTimer);
-				if (configSaveTimer) clearTimeout(configSaveTimer);
 			},
 		};
 	});
