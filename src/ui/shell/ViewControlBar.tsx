@@ -466,10 +466,7 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 
 				{/* Search */}
 				{searchExpanded || searchQuery ? (
-					<div
-						className="flex items-center gap-1 rounded border px-1.5 py-0.5"
-						style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
-					>
+					<div className="gl-toolbar-search">
 						<Search className="h-3 w-3 shrink-0" style={{ color: 'var(--gl-text-faint)' }} />
 						<input
 							ref={inputRef}
@@ -480,7 +477,7 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 								if (!searchQuery) setSearchExpanded(false);
 							}}
 							placeholder="Search…"
-							className="w-28 bg-transparent text-xs outline-none"
+							className="gl-bare-input w-28 bg-transparent text-xs outline-none"
 							autoFocus
 						/>
 						{searchQuery && (

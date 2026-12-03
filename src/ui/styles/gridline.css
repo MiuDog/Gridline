@@ -56,6 +56,9 @@
 	color: var(--gl-text);
 	box-sizing: border-box;
 	-webkit-font-smoothing: antialiased;
+	/* Override Obsidian / theme input height tokens (e.g. MicroStereo 36px) inside Gridline */
+	--input-height: 28px;
+	--input-padding: 6px;
 }
 
 body.theme-dark .gl-root,
@@ -265,41 +268,80 @@ body.theme-dark .gl-root,
 }
 
 /* Unlayered compact form controls — immune to Obsidian/theme --input-height (e.g. MicroStereo 36px) */
+body .gl-root select,
+body .gl-root .gl-popover input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 .gl-root select,
 .gl-popover input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
-	height: 28px;
-	min-height: 28px;
-	padding: 0 8px;
-	font-size: 12px;
-	line-height: 1.3;
-	box-sizing: border-box;
+	height: 28px !important;
+	min-height: 28px !important;
+	max-height: 28px !important;
+	padding: 0 8px !important;
+	font-size: 12px !important;
+	line-height: 1.3 !important;
+	box-sizing: border-box !important;
 }
 
+body .gl-root select:focus-visible,
+.gl-root select:focus-visible {
+	outline: 1.5px solid var(--gl-accent) !important;
+	outline-offset: 0 !important;
+}
+
+body .gl-root .gl-popover .gl-flat-icon,
+body .gl-root .gl-popover button.gl-flat-icon,
 .gl-popover .gl-flat-icon,
 .gl-popover button.gl-flat-icon {
-	width: 28px;
-	height: 28px;
-	min-width: 28px;
-	min-height: 28px;
+	width: 28px !important;
+	height: 28px !important;
+	min-width: 28px !important;
+	min-height: 28px !important;
 }
 
+body .gl-root .gl-flat.gl-control-btn,
+body .gl-root .gl-control-btn,
+body .gl-root button.gl-control-btn,
 .gl-root .gl-control-btn,
 .gl-root button.gl-control-btn {
-	height: 28px;
-	min-height: 28px;
-	padding: 0 8px;
-	justify-content: center;
+	height: 28px !important;
+	min-height: 28px !important;
+	padding: 0 8px !important;
+	justify-content: center !important;
 }
 
-.gl-toolbar input[type="text"] {
-	height: 22px;
-	min-height: 22px;
-	padding: 0 2px;
-	border: none;
-	background: transparent;
-	box-shadow: none;
-	font-size: 12px;
-	line-height: 1.3;
+body .gl-root .gl-toolbar input[type="text"],
+body .gl-root .gl-toolbar input[type="text"]:hover,
+body .gl-root .gl-toolbar input[type="text"]:focus,
+body .gl-root .gl-toolbar input[type="text"]:focus-visible,
+body .gl-root input.gl-bare-input,
+body .gl-root input.gl-bare-input:hover,
+body .gl-root input.gl-bare-input:focus,
+body .gl-root input.gl-bare-input:focus-visible {
+	height: 22px !important;
+	min-height: 22px !important;
+	max-height: 22px !important;
+	padding: 0 2px !important;
+	border: none !important;
+	background: transparent !important;
+	box-shadow: none !important;
+	outline: none !important;
+	font-size: 12px !important;
+	line-height: 1.3 !important;
+}
+
+.gl-toolbar-search {
+	height: 24px;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 6px;
+	border-radius: var(--gl-radius-sm);
+	border: 1px solid var(--gl-border);
+	background: var(--gl-surface);
+	transition: border-color 120ms ease;
+}
+
+.gl-toolbar-search:focus-within {
+	border-color: var(--gl-accent);
 }
 
 /* Hover-only outer border aligned exactly to widget bounds */
