@@ -14,6 +14,7 @@ import {
 	type TableViewConfig,
 	type ToolbarMode,
 } from '@core/index';
+import type { ExternalCalendarFetcher } from '@adapters/ExternalCalendarService';
 import type { WorkspaceStoreApi } from '@ui/store/createWorkspaceStore';
 import { ViewControlBar } from './ViewControlBar';
 import { TableView } from '@ui/views/table/TableView';
@@ -26,6 +27,7 @@ export interface GridlineShellProps {
 	store: WorkspaceStoreApi;
 	adapter: DataSourceAdapter;
 	previewBridge?: NotePreviewBridge;
+	calendarFetcher?: ExternalCalendarFetcher;
 	toolbarMode?: ToolbarMode;
 	autoHeight?: boolean;
 	maxHeight?: number;
@@ -36,6 +38,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 	store,
 	adapter,
 	previewBridge,
+	calendarFetcher,
 	toolbarMode = 'minimal',
 	autoHeight = true,
 	maxHeight,
@@ -232,6 +235,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					schemas={mergedSchema}
 					view={activeView as CalendarViewConfig}
 					previewBridge={previewBridge}
+					calendarFetcher={calendarFetcher}
 					onOpenSidePeek={state.openSidePeek}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
 					onCreateRecord={(props) => void state.createNewRecord({ properties: props })}

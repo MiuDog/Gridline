@@ -1,14 +1,12 @@
 import {
 	MarkdownRenderChild,
-	TFile,
 	type MarkdownPostProcessorContext,
 } from 'obsidian';
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
 	parseGridlineCodeBlock,
-	replaceCodeBlockInMarkdown,
-	serializeGridlineCodeBlock,
+	parseWidgetReferenceId,
 	type DataSourceAdapter,
 	type InlineItemData,
 	type WorkspaceConfig,
@@ -17,7 +15,17 @@ import { InlineItemsAdapter } from '@adapters/InlineItemsAdapter';
 import { createWorkspaceStore, type WorkspaceStoreApi } from '@ui/store/createWorkspaceStore';
 import { GridlineShell } from '@ui/shell/GridlineShell';
 import { syncPortalTheme } from '@ui/components/portal';
+import type { StoredWidgetDocument } from './PluginWidgetStore';
 import type GridlinePlugin from './GridlinePlugin';
+
+function stableHash(input: string): string {
+	let h = 2166136261;
+	for (let i = 0; i < input.length; i++) {
+		h ^= input.charCodeAt(i);
+		h = Math.imul(h, 16777619);
+	}
+	return (h >>> 0).toString(36);
+}
 
 export class GridlineEmbedChild extends MarkdownRenderChild {
 	private readonly plugin: GridlinePlugin;
@@ -26,7 +34,8 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 	private root: Root | null = null;
 	private store: WorkspaceStoreApi | null = null;
 	private themeObserver: MutationObserver | null = null;
-	private persistTimer: ReturnType<typeof setTimeout> | null = null;
+	private saveTimer: ReturnType<typeof setTimeout> | null = null;
+	private disposed = false;
 
 	constructor(
 		containerEl: HTMLElement,
@@ -41,18 +50,58 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 	}
 
 	onload(): void {
-		this.mount();
+		void this.mount();
 	}
 
-	private mount(): void {
+	private async mount(): Promise<void> {
 		try {
-			const blockId = `gl-${Math.random().toString(36).slice(2, 9)}`;
-			const parsed = parseGridlineCodeBlock(this.source, blockId);
+			const refId = parseWidgetReferenceId(this.source);
+			let doc: StoredWidgetDocument | null = null;
+
+			if (refId) {
+				doc = await this.plugin.widgetStore.loadWidget(refId);
+				if (!doc) {
+					// Auto-initialize missing referenced widget so manual `id: my-cal` works seamlessly
+					const fallbackParsed = parseGridlineCodeBlock(this.source, refId);
+					doc = {
+						schemaVersion: 1,
+						id: refId,
+						config: fallbackParsed.config,
+						options: fallbackParsed.options,
+						items: fallbackParsed.config.items ?? [],
+						updatedAt: Date.now(),
+					};
+					await this.plugin.widgetStore.saveWidget(doc);
+				}
+			} else {
+				// Backwards-compatible inline YAML block: persist state in plugin folder keyed by source hash
+				// so edits NEVER rewrite the .md note or cause Live Preview remount flicker.
+				const syntheticId = `inline-${stableHash(`${this.ctx.sourcePath}::${this.source.trim()}`)}`;
+				const existing = await this.plugin.widgetStore.loadWidget(syntheticId);
+				if (existing) {
+					doc = existing;
+				} else {
+					const parsed = parseGridlineCodeBlock(this.source, syntheticId);
+					doc = {
+						schemaVersion: 1,
+						id: syntheticId,
+						config: parsed.config,
+						options: parsed.options,
+						items: parsed.config.items ?? [],
+						updatedAt: Date.now(),
+					};
+					await this.plugin.widgetStore.saveWidget(doc);
+				}
+			}
+
+			if (this.disposed) return;
+
+			const activeDoc = doc;
 			const effectiveOptions = {
-				...parsed.options,
+				...activeDoc.options,
 				toolbar:
 					this.source.includes('toolbar:') || this.source.includes('showToolbar:')
-						? parsed.options.toolbar
+						? activeDoc.options.toolbar
 						: this.plugin.settings.defaultToolbar,
 			};
 
@@ -67,51 +116,39 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 
 			let inlineAdapter: InlineItemsAdapter | null = null;
 
-			const schedulePersistToNote = (nextConfig?: WorkspaceConfig, nextItems?: InlineItemData[]) => {
-				if (!this.plugin.settings.persistBlockChanges) return;
-				if (this.persistTimer) clearTimeout(this.persistTimer);
-				this.persistTimer = setTimeout(() => {
-					const section = this.ctx.getSectionInfo(this.containerEl);
-					if (!section) return;
-					const file = this.plugin.app.vault.getAbstractFileByPath(this.ctx.sourcePath);
-					if (!(file instanceof TFile)) return;
-
-					const cfg = nextConfig ?? this.store?.getState().config ?? parsed.config;
-					const items = nextItems ?? inlineAdapter?.exportItems();
-					const nextYaml = serializeGridlineCodeBlock(
-						cfg,
-						effectiveOptions,
-						this.store?.getState().activeViewId,
+			const scheduleSaveToPluginDir = (
+				nextConfig?: WorkspaceConfig,
+				nextItems?: InlineItemData[],
+			) => {
+				if (this.saveTimer) clearTimeout(this.saveTimer);
+				this.saveTimer = setTimeout(() => {
+					const cfg = nextConfig ?? this.store?.getState().config ?? activeDoc.config;
+					const items = nextItems ?? inlineAdapter?.exportItems() ?? activeDoc.items;
+					void this.plugin.widgetStore.saveWidget({
+						schemaVersion: 1,
+						id: activeDoc.id,
+						config: cfg,
+						options: effectiveOptions,
 						items,
-					);
-					void this.plugin.app.vault.process(file, (content) => {
-						const replaced = replaceCodeBlockInMarkdown(
-							content,
-							section.lineStart,
-							section.lineEnd,
-							nextYaml,
-						);
-						return replaced ?? content;
+						updatedAt: Date.now(),
 					});
-				}, 320);
+				}, 220);
 			};
 
-			// Default: self-contained plain-text inline items (never lists all vault files)
-			// Opt-in: vault mode only when user explicitly specifies `source:` or `mode: vault`
 			let adapter: DataSourceAdapter;
-			if (parsed.config.dataMode === 'vault') {
+			if (activeDoc.config.dataMode === 'vault') {
 				adapter = this.plugin.vaultAdapter;
 			} else {
-				inlineAdapter = new InlineItemsAdapter(parsed.config.items ?? [], (items) => {
-					schedulePersistToNote(undefined, items);
+				inlineAdapter = new InlineItemsAdapter(activeDoc.items ?? [], (items) => {
+					scheduleSaveToPluginDir(undefined, items);
 				});
 				adapter = inlineAdapter;
 			}
 
 			const store = createWorkspaceStore({
 				adapter,
-				initialConfig: parsed.config,
-				onConfigChange: (nextConfig) => schedulePersistToNote(nextConfig),
+				initialConfig: activeDoc.config,
+				onConfigChange: (nextConfig) => scheduleSaveToPluginDir(nextConfig),
 			});
 			this.store = store;
 
@@ -125,6 +162,7 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 					store,
 					adapter,
 					previewBridge: this.plugin.previewBridge,
+					calendarFetcher: this.plugin.calendarService,
 					toolbarMode: effectiveOptions.toolbar,
 					autoHeight: !effectiveOptions.height,
 					maxHeight: effectiveOptions.maxHeight,
@@ -140,7 +178,8 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 	}
 
 	onunload(): void {
-		if (this.persistTimer) clearTimeout(this.persistTimer);
+		this.disposed = true;
+		if (this.saveTimer) clearTimeout(this.saveTimer);
 		this.themeObserver?.disconnect();
 		this.themeObserver = null;
 		this.store?.getState().dispose();

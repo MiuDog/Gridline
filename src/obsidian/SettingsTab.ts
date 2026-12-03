@@ -4,12 +4,10 @@ import type GridlinePlugin from './GridlinePlugin';
 
 export interface GridlineSettings {
 	defaultToolbar: ToolbarMode;
-	persistBlockChanges: boolean;
 }
 
 export const DEFAULT_GRIDLINE_SETTINGS: GridlineSettings = {
 	defaultToolbar: 'minimal',
-	persistBlockChanges: true,
 };
 
 export class GridlineSettingsTab extends PluginSettingTab {
@@ -26,7 +24,9 @@ export class GridlineSettingsTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Default inline toolbar style')
-			.setDesc('Controls how the toolbar appears on ```gridline blocks unless overridden in YAML.')
+			.setDesc(
+				'Controls how the toolbar appears on ```gridline blocks. Widget data is stored cleanly inside the plugin folder (.obsidian/plugins/gridline/widgets/).',
+			)
 			.addDropdown((dd) =>
 				dd
 					.addOption('minimal', 'Minimal (recommended for notes)')
@@ -35,20 +35,6 @@ export class GridlineSettingsTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.defaultToolbar)
 					.onChange(async (value) => {
 						this.plugin.settings.defaultToolbar = value as ToolbarMode;
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName('Persist UI view adjustments to note')
-			.setDesc(
-				'Automatically write filter, sort, column width, and axis changes back into the ```gridline YAML block.',
-			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.persistBlockChanges)
-					.onChange(async (value) => {
-						this.plugin.settings.persistBlockChanges = value;
 						await this.plugin.saveSettings();
 					}),
 			);

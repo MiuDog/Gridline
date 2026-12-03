@@ -210,7 +210,7 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 
 	return (
 		<div
-			className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5"
+			className="gl-toolbar flex flex-wrap items-center justify-between gap-2 px-2 py-1.5"
 			style={{ borderBottom: '1px solid var(--gl-border)' }}
 		>
 			{/* Left: Quiet Title or Flat View Switcher */}

@@ -529,6 +529,22 @@ export function replaceCodeBlockInMarkdown(
 	return updated.join(newline);
 }
 
+export function createWidgetReferenceSnippet(widgetId: string): string {
+	return ['```gridline', `id: ${widgetId}`, '```'].join('\n');
+}
+
+export function parseWidgetReferenceId(sourceText: string): string | null {
+	try {
+		const raw = yaml.load(sourceText) as Record<string, unknown> | null;
+		if (raw && typeof raw.id === 'string' && raw.id.trim()) {
+			return raw.id.trim();
+		}
+	} catch {
+		// Fall through
+	}
+	return null;
+}
+
 export function createInsertableSnippet(kind: 'table' | 'eisenhower' | 'impact-effort' | 'calendar'): string {
 	if (kind === 'calendar') {
 		return [

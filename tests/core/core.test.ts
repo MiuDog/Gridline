@@ -13,12 +13,16 @@ import {
 	createInsertableSnippet,
 	createPatchTransaction,
 	createSchemaMap,
+	createWidgetReferenceSnippet,
 	evaluateFilterGroup,
 	extractDefaultsFromFilter,
 	getPropertyValue,
 	groupRecords,
 	matchesScope,
+	normalizeCalendarUrl,
 	parseGridlineCodeBlock,
+	parseIcsFeed,
+	parseWidgetReferenceId,
 	replaceCodeBlockInMarkdown,
 	serializeGridlineCodeBlock,
 	sortRecords,
@@ -383,5 +387,60 @@ source:
 
 		const optInVault = parseGridlineCodeBlock('type: table\nsource:\n  folders: ["Projects"]\n');
 		expect(optInVault.config.dataMode).toBe('vault');
+
+		const refSnippet = createWidgetReferenceSnippet('calendar-abc123');
+		expect(refSnippet).toContain('id: calendar-abc123');
+		expect(parseWidgetReferenceId('id: calendar-abc123\n')).toBe('calendar-abc123');
+	});
+});
+
+describe('ICS External Calendar Parser', () => {
+	it('parses all-day and timed VEVENT entries with folded lines and webcal URLs', () => {
+		expect(normalizeCalendarUrl('webcal://p12-caldav.icloud.com/test.ics')).toBe(
+			'https://p12-caldav.icloud.com/test.ics',
+		);
+
+		const sampleIcs = [
+			'BEGIN:VCALENDAR',
+			'VERSION:2.0',
+			'BEGIN:VEVENT',
+			'UID:evt-1@example.com',
+			'DTSTART;VALUE=DATE:20261205',
+			'SUMMARY:Product Launch\\, Phase 1',
+			'LOCATION:Taipei',
+			'END:VEVENT',
+			'BEGIN:VEVENT',
+			'UID:evt-2@example.com',
+			'DTSTART;TZID=Asia/Taipei:20261206T143000',
+			'DTEND;TZID=Asia/Taipei:20261206T153000',
+			'SUMMARY:Design Sync',
+			'DESCRIPTION:Review Gridline',
+			'  and MicroStereo',
+			'END:VEVENT',
+			'END:VCALENDAR',
+		].join('\r\n');
+
+		const events = parseIcsFeed(sampleIcs, {
+			id: 'ext-1',
+			name: 'Google Work',
+			color: 'purple',
+		});
+
+		expect(events).toHaveLength(2);
+		expect(events[0]).toMatchObject({
+			uid: 'evt-1@example.com',
+			date: '2026-12-05',
+			allDay: true,
+			title: 'Product Launch, Phase 1',
+			location: 'Taipei',
+		});
+		expect(events[1]).toMatchObject({
+			uid: 'evt-2@example.com',
+			date: '2026-12-06',
+			startTime: '14:30',
+			endTime: '15:30',
+			allDay: false,
+			description: 'Review Gridline and MicroStereo',
+		});
 	});
 });

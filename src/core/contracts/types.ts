@@ -256,11 +256,38 @@ export interface MatrixViewConfig extends BaseViewConfig {
 	showUnassignedTray: boolean;
 }
 
+export interface ExternalCalendarSource {
+	id: string;
+	name: string;
+	url: string;
+	color: SemanticColor;
+	enabled: boolean;
+}
+
+export interface ExternalCalendarEvent {
+	uid: string;
+	calendarId: string;
+	calendarName: string;
+	color: SemanticColor;
+	title: string;
+	/** YYYY-MM-DD */
+	date: string;
+	/** Optional HH:mm start time */
+	startTime?: string;
+	/** Optional HH:mm end time */
+	endTime?: string;
+	allDay: boolean;
+	location?: string;
+	description?: string;
+	url?: string;
+}
+
 export interface CalendarViewConfig extends BaseViewConfig {
 	type: 'calendar';
 	datePropertyId: string;
 	endDatePropertyId?: string;
 	weekStartsOn: 0 | 1;
+	externalCalendars?: ExternalCalendarSource[];
 }
 
 export type ViewConfig = TableViewConfig | MatrixViewConfig | CalendarViewConfig;

@@ -267,7 +267,7 @@ body.theme-dark .gl-root,
 /* Hover-only outer border aligned exactly to widget bounds */
 .gl-inline-block {
 	width: 100%;
-	margin: 0.4rem 0;
+	margin: 0;
 	border: 1px solid transparent;
 	border-radius: var(--gl-radius-md);
 	background: transparent;
@@ -279,8 +279,25 @@ body.theme-dark .gl-root,
 	border-color: var(--gl-border);
 }
 
+/* Inside Obsidian Live Preview, let native .cm-preview-code-block own the single hover border
+   so there is never a misaligned double-border, and reserve space for the native </> edit button. */
+.cm-preview-code-block .gl-inline-block,
+.cm-preview-code-block .gl-inline-block:hover,
+.cm-preview-code-block .gl-inline-block:focus-within {
+	border-color: transparent;
+	border-width: 0;
+	border-radius: 0;
+	margin: 0;
+}
+
+.cm-preview-code-block .gl-toolbar {
+	padding-right: 36px;
+}
+
 .gl-embed-container {
 	width: 100%;
+	margin: 0;
+	padding: 0;
 }
 
 /* Native Obsidian wikilink inside plain-text items */
