@@ -435,10 +435,10 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 													),
 												}))
 											}
-											className="gl-flat border"
+											className="gl-flat gl-control-btn border"
 											style={{ borderColor: 'var(--gl-border)' }}
 										>
-											{rule.direction === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />}
+											{rule.direction === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />}
 										</div>
 										<div
 											role="button"

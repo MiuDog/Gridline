@@ -264,6 +264,44 @@ body.theme-dark .gl-root,
 	background: var(--gl-surface-hover);
 }
 
+/* Unlayered compact form controls — immune to Obsidian/theme --input-height (e.g. MicroStereo 36px) */
+.gl-root select,
+.gl-popover input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+	height: 28px;
+	min-height: 28px;
+	padding: 0 8px;
+	font-size: 12px;
+	line-height: 1.3;
+	box-sizing: border-box;
+}
+
+.gl-popover .gl-flat-icon,
+.gl-popover button.gl-flat-icon {
+	width: 28px;
+	height: 28px;
+	min-width: 28px;
+	min-height: 28px;
+}
+
+.gl-root .gl-control-btn,
+.gl-root button.gl-control-btn {
+	height: 28px;
+	min-height: 28px;
+	padding: 0 8px;
+	justify-content: center;
+}
+
+.gl-toolbar input[type="text"] {
+	height: 22px;
+	min-height: 22px;
+	padding: 0 2px;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+	font-size: 12px;
+	line-height: 1.3;
+}
+
 /* Hover-only outer border aligned exactly to widget bounds */
 .gl-inline-block {
 	width: 100%;

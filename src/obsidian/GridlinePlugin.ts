@@ -1,8 +1,13 @@
 import { Notice, Plugin, type Editor, type WorkspaceLeaf } from 'obsidian';
-import { createWidgetReferenceSnippet, type PropertySchema } from '@core/index';
+import {
+	createWidgetReferenceSnippet,
+	type ExternalCalendarEvent,
+	type ExternalCalendarSource,
+	type PropertySchema,
+} from '@core/index';
 import { ObsidianNotePreviewBridge } from '@adapters/ObsidianNotePreviewBridge';
 import { ObsidianExternalCalendarService } from '@adapters/ExternalCalendarService';
-import { PluginNodeStore } from '@adapters/PluginNodeStore';
+import { PluginNodeStore, type ExternalDeadlineSyncResult } from '@adapters/PluginNodeStore';
 import { PluginWidgetStore } from './PluginWidgetStore';
 import { GridlineEmbedChild } from './EmbedChild';
 import {
@@ -16,9 +21,31 @@ import {
 } from './SettingsTab';
 import '@ui/styles/gridline.css';
 
+export interface CalendarSyncSummary {
+	eventsCount: number;
+	deadlineSync?: ExternalDeadlineSyncResult;
+}
+
+export function shouldImportSourceDeadlines(source: ExternalCalendarSource): boolean {
+	if (typeof source.importDeadlinesAsTasks === 'boolean') {
+		return source.importDeadlinesAsTasks;
+	}
+	return source.provider === 'moodle';
+}
+
+export function getEffectiveSyncIntervalMinutes(source: ExternalCalendarSource): number {
+	if (typeof source.syncIntervalMinutes === 'number') {
+		return Math.max(0, source.syncIntervalMinutes);
+	}
+	return source.provider === 'moodle' ? 60 : 0;
+}
+
 export default class GridlinePlugin extends Plugin {
 	settings: GridlineSettings = { ...DEFAULT_GRIDLINE_SETTINGS };
 	private settingsListeners = new Set<() => void>();
+	private calendarSyncTimer: ReturnType<typeof setInterval> | null = null;
+	private calendarStartupTimer: ReturnType<typeof setTimeout> | null = null;
+	private syncingSourceIds = new Set<string>();
 	nodeStore!: PluginNodeStore;
 	previewBridge!: ObsidianNotePreviewBridge;
 	calendarService!: ObsidianExternalCalendarService;
@@ -143,12 +170,144 @@ export default class GridlinePlugin extends Plugin {
 			},
 		});
 
+		this.addCommand({
+			id: 'sync-external-calendars',
+			name: 'Sync external calendars (Moodle / ICS) now',
+			callback: async () => {
+				const res = await this.syncAllExternalCalendars(true, false);
+				if (res.syncedCount === 0 && res.errorCount === 0) {
+					new Notice('Gridline: No enabled external calendars configured.');
+					return;
+				}
+				const deadlineMsg =
+					res.createdDeadlines > 0 || res.updatedDeadlines > 0
+						? ` · Deadlines: +${res.createdDeadlines} new, ${res.updatedDeadlines} updated`
+						: '';
+				const errMsg = res.errorCount > 0 ? ` (${res.errorCount} failed)` : '';
+				new Notice(`Gridline: Synced ${res.syncedCount} calendar(s)${deadlineMsg}${errMsg}.`);
+			},
+		});
+
 		this.addSettingTab(new GridlineSettingsTab(this.app, this));
+		this.startExternalCalendarScheduler();
 	}
 
 	onunload(): void {
+		if (this.calendarStartupTimer) {
+			clearTimeout(this.calendarStartupTimer);
+			this.calendarStartupTimer = null;
+		}
+		if (this.calendarSyncTimer) {
+			clearInterval(this.calendarSyncTimer);
+			this.calendarSyncTimer = null;
+		}
 		void this.nodeStore?.flushSave();
 		this.nodeStore?.dispose();
+	}
+
+	private startExternalCalendarScheduler(): void {
+		if (this.calendarStartupTimer) clearTimeout(this.calendarStartupTimer);
+		if (this.calendarSyncTimer) clearInterval(this.calendarSyncTimer);
+
+		// Catch up any due external calendars shortly after Obsidian finishes loading
+		this.calendarStartupTimer = setTimeout(() => {
+			void this.syncAllExternalCalendars(true, true);
+		}, 3500);
+
+		// Lightweight 1-minute ticker that checks each calendar's own syncIntervalMinutes
+		this.calendarSyncTimer = setInterval(() => {
+			void this.syncAllExternalCalendars(true, true);
+		}, 60_000);
+	}
+
+	/**
+	 * Syncs deadline events from an already-fetched external calendar feed into PluginNodeStore.
+	 */
+	syncDeadlineEventsForSource(
+		source: ExternalCalendarSource,
+		events: ExternalCalendarEvent[],
+	): ExternalDeadlineSyncResult | undefined {
+		if (!shouldImportSourceDeadlines(source)) return undefined;
+		return this.nodeStore.syncExternalDeadlineEvents(source, events);
+	}
+
+	/**
+	 * Fetches a single external calendar source, imports deadline tasks when enabled,
+	 * and records `lastSyncedAt` if it belongs to global plugin settings.
+	 */
+	async syncExternalCalendarSource(
+		source: ExternalCalendarSource,
+		forceRefresh = true,
+	): Promise<CalendarSyncSummary> {
+		if (this.syncingSourceIds.has(source.id)) {
+			const cached = await this.calendarService.fetchCalendar(source, false);
+			return { eventsCount: cached.length };
+		}
+
+		this.syncingSourceIds.add(source.id);
+		try {
+			const events = await this.calendarService.fetchCalendar(source, forceRefresh);
+			const deadlineSync = this.syncDeadlineEventsForSource(source, events);
+
+			const target = this.settings.externalCalendars.find((c) => c.id === source.id);
+			if (target) {
+				target.lastSyncedAt = Date.now();
+				await this.saveSettings();
+			}
+
+			return {
+				eventsCount: events.length,
+				deadlineSync,
+			};
+		} finally {
+			this.syncingSourceIds.delete(source.id);
+		}
+	}
+
+	/**
+	 * Syncs all enabled external calendars in plugin settings.
+	 * When `onlyDue` is true, only refreshes feeds whose `syncIntervalMinutes` has elapsed.
+	 */
+	async syncAllExternalCalendars(
+		forceRefresh = true,
+		onlyDue = false,
+	): Promise<{
+		syncedCount: number;
+		errorCount: number;
+		createdDeadlines: number;
+		updatedDeadlines: number;
+	}> {
+		const now = Date.now();
+		const targets = this.settings.externalCalendars.filter((cal) => {
+			if (!cal.enabled || !cal.url.trim()) return false;
+			if (!onlyDue) return true;
+			const intervalMin = getEffectiveSyncIntervalMinutes(cal);
+			if (intervalMin <= 0) return false;
+			const last = cal.lastSyncedAt ?? 0;
+			return now - last >= intervalMin * 60_000;
+		});
+
+		let syncedCount = 0;
+		let errorCount = 0;
+		let createdDeadlines = 0;
+		let updatedDeadlines = 0;
+
+		await Promise.all(
+			targets.map(async (cal) => {
+				try {
+					const res = await this.syncExternalCalendarSource(cal, forceRefresh);
+					syncedCount++;
+					if (res.deadlineSync) {
+						createdDeadlines += res.deadlineSync.created;
+						updatedDeadlines += res.deadlineSync.updated;
+					}
+				} catch {
+					errorCount++;
+				}
+			}),
+		);
+
+		return { syncedCount, errorCount, createdDeadlines, updatedDeadlines };
 	}
 
 	/** Opens or updates the Gridline Node Inspector inside Obsidian's native Right Sidebar */

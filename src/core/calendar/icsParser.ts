@@ -69,13 +69,34 @@ export function normalizeCalendarUrl(url: string): string {
 	return trimmed;
 }
 
+const MOODLE_DEADLINE_KEYWORD_RE =
+	/\b(due|deadline|closes?|closing|submission|cut-?off|assignment|quiz)\b|到期|截止|關閉|繳交|期限|作業|測驗/i;
+
+/**
+ * Determines whether an external calendar event represents a Moodle deadline.
+ * Matches explicit deadline keywords (EN / ZH) as well as Moodle's standard
+ * point-in-time due events (where DTSTART === DTEND or DTEND is omitted).
+ */
+export function isMoodleDeadlineEvent(
+	ev: Pick<ExternalCalendarEvent, 'title' | 'allDay' | 'startTime' | 'endTime'>,
+): boolean {
+	if (MOODLE_DEADLINE_KEYWORD_RE.test(ev.title)) {
+		return true;
+	}
+	// Moodle typically exports assignment/activity deadlines as zero-duration timed events
+	if (!ev.allDay && ev.startTime && (!ev.endTime || ev.startTime === ev.endTime)) {
+		return true;
+	}
+	return false;
+}
+
 /**
  * Pure RFC 5545 iCalendar (.ics) VEVENT parser supporting Google Calendar,
- * Apple iCloud, Outlook, Fastmail, and standard CalDAV feeds.
+ * Apple iCloud, Outlook, Fastmail, Moodle, and standard CalDAV feeds.
  */
 export function parseIcsFeed(
 	rawIcs: string,
-	source: Pick<ExternalCalendarSource, 'id' | 'name' | 'color'>,
+	source: Pick<ExternalCalendarSource, 'id' | 'name' | 'color' | 'provider'>,
 ): ExternalCalendarEvent[] {
 	const lines = unfoldIcsLines(rawIcs);
 	const events: ExternalCalendarEvent[] = [];
@@ -88,6 +109,7 @@ export function parseIcsFeed(
 	let location = '';
 	let description = '';
 	let url = '';
+	let categories: string[] = [];
 
 	const resetEvent = () => {
 		uid = '';
@@ -97,6 +119,7 @@ export function parseIcsFeed(
 		location = '';
 		description = '';
 		url = '';
+		categories = [];
 	};
 
 	for (const line of lines) {
@@ -111,12 +134,15 @@ export function parseIcsFeed(
 				const start = parseIcsDateTime(dtStartRaw);
 				const end = dtEndRaw ? parseIcsDateTime(dtEndRaw) : null;
 				if (start) {
-					events.push({
+					const title = summary || '(No title)';
+					const isMoodle = source.provider === 'moodle';
+					const ev: ExternalCalendarEvent = {
 						uid: uid || `${source.id}-${events.length}-${start.date}`,
 						calendarId: source.id,
 						calendarName: source.name,
+						provider: source.provider,
 						color: source.color,
-						title: summary || '(No title)',
+						title,
 						date: start.date,
 						startTime: start.time,
 						endTime: end?.time,
@@ -124,7 +150,17 @@ export function parseIcsFeed(
 						location: location || undefined,
 						description: description || undefined,
 						url: url || undefined,
-					});
+						categories: categories.length > 0 ? [...categories] : undefined,
+						isDeadline: isMoodle
+							? isMoodleDeadlineEvent({
+									title,
+									allDay: start.allDay,
+									startTime: start.time,
+									endTime: end?.time,
+								})
+							: undefined,
+					};
+					events.push(ev);
 				}
 			}
 			inEvent = false;
@@ -162,6 +198,16 @@ export function parseIcsFeed(
 			case 'URL':
 				url = value.trim();
 				break;
+			case 'CATEGORIES': {
+				const parsedCats = value
+					.split(/(?<!\\),/)
+					.map((c) => unescapeIcsText(c))
+					.filter(Boolean);
+				for (const c of parsedCats) {
+					if (!categories.includes(c)) categories.push(c);
+				}
+				break;
+			}
 		}
 	}
 

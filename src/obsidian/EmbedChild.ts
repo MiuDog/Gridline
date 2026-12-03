@@ -157,6 +157,10 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 						previewBridge: this.plugin.previewBridge,
 						calendarFetcher: this.plugin.calendarService,
 						globalExternalCalendars: this.plugin.settings.externalCalendars,
+						onSyncExternalDeadlines: (source, events) => {
+							this.plugin.syncDeadlineEventsForSource(source, events);
+						},
+						todayDeadlineRangeDays: this.plugin.settings.todayDeadlineRangeDays,
 						toolbarMode: effectiveOptions.toolbar,
 						autoHeight: !effectiveOptions.height,
 						maxHeight: effectiveOptions.maxHeight,

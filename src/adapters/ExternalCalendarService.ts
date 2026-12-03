@@ -20,6 +20,15 @@ interface CacheEntry {
 }
 
 const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
+const MANUAL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+function resolveCacheTtlMs(source: ExternalCalendarSource): number {
+	if (typeof source.syncIntervalMinutes === 'number') {
+		if (source.syncIntervalMinutes <= 0) return MANUAL_CACHE_TTL_MS;
+		return source.syncIntervalMinutes * 60 * 1000;
+	}
+	return source.provider === 'moodle' ? 60 * 60 * 1000 : DEFAULT_CACHE_TTL_MS;
+}
 
 /**
  * Uses Obsidian's native `requestUrl` to fetch remote .ics / webcal:// feeds
@@ -35,12 +44,15 @@ export class ObsidianExternalCalendarService implements ExternalCalendarFetcher 
 		const url = normalizeCalendarUrl(source.url);
 		if (!url) return [];
 
-		const cached = this.cache.get(url);
-		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < DEFAULT_CACHE_TTL_MS) {
+		const cacheKey = `${source.provider ?? 'generic'}::${url}`;
+		const ttlMs = resolveCacheTtlMs(source);
+		const cached = this.cache.get(cacheKey);
+		if (!forceRefresh && cached && Date.now() - cached.fetchedAt < ttlMs) {
 			return cached.events.map((ev) => ({
 				...ev,
 				calendarId: source.id,
 				calendarName: source.name,
+				provider: source.provider,
 				color: source.color,
 			}));
 		}
@@ -51,7 +63,7 @@ export class ObsidianExternalCalendarService implements ExternalCalendarFetcher 
 			throw: true,
 		});
 		const parsed = parseIcsFeed(response.text, source);
-		this.cache.set(url, { events: parsed, fetchedAt: Date.now() });
+		this.cache.set(cacheKey, { events: parsed, fetchedAt: Date.now() });
 		return parsed;
 	}
 

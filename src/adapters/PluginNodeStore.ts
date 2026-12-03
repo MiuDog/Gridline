@@ -1,8 +1,11 @@
 import {
+	isMoodleDeadlineEvent,
 	matchesScope,
 	type CreateRecordInput,
 	type DataSourceAdapter,
 	type DataSourceScope,
+	type ExternalCalendarEvent,
+	type ExternalCalendarSource,
 	type InlineItemData,
 	type PropertyPatch,
 	type PropertyValue,
@@ -12,6 +15,13 @@ import {
 	type UndoStateSnapshot,
 	type Unsubscribe,
 } from '@core/index';
+
+export interface ExternalDeadlineSyncResult {
+	created: number;
+	updated: number;
+	unchanged: number;
+	totalDeadlines: number;
+}
 
 export type GridlineNodeType = 'task' | 'event' | 'item';
 
@@ -851,6 +861,144 @@ export class PluginNodeStore implements DataSourceAdapter {
 		});
 		this.scheduleSave();
 		this.broadcastUpsert(updated);
+	}
+
+	/**
+	 * Idempotently syncs external calendar deadline events (e.g. Moodle assignments/quizzes)
+	 * into Gridline nodes with `taskMode: 'deadline'`.
+	 *
+	 * Preserves user-managed fields (`status`, `priority`, `body`, `urgent`, `important`)
+	 * on subsequent syncs while updating `due`, `dueTime`, and `title` if changed upstream.
+	 */
+	syncExternalDeadlineEvents(
+		source: Pick<ExternalCalendarSource, 'id' | 'name' | 'provider'>,
+		events: ExternalCalendarEvent[],
+	): ExternalDeadlineSyncResult {
+		const deadlineEvents = events.filter((ev) => ev.isDeadline ?? isMoodleDeadlineEvent(ev));
+		let created = 0;
+		let updated = 0;
+		let unchanged = 0;
+
+		const existingByUid = new Map<string, GridlineNode>();
+		for (const node of this.nodes.values()) {
+			if (
+				node.properties.externalSourceId === source.id &&
+				typeof node.properties.externalUid === 'string'
+			) {
+				existingByUid.set(node.properties.externalUid, node);
+			}
+		}
+
+		const now = Date.now();
+		for (const ev of deadlineEvents) {
+			const cleanTitle = ev.title.trim() || '(No title)';
+			const existing = existingByUid.get(ev.uid);
+
+			if (existing) {
+				const nextProps: Record<string, PropertyValue> = { ...existing.properties };
+				let changed = false;
+
+				if (existing.title !== cleanTitle) {
+					changed = true;
+				}
+				if (existing.properties.due !== ev.date) {
+					nextProps.due = ev.date;
+					changed = true;
+				}
+				if (ev.startTime && existing.properties.dueTime !== ev.startTime) {
+					nextProps.dueTime = ev.startTime;
+					changed = true;
+				}
+				if (existing.properties.externalCalendarName !== source.name) {
+					nextProps.externalCalendarName = source.name;
+					changed = true;
+				}
+				if (ev.url && existing.properties.externalUrl !== ev.url) {
+					nextProps.externalUrl = ev.url;
+					changed = true;
+				}
+
+				if (changed) {
+					const nextNode: GridlineNode = {
+						...existing,
+						title: cleanTitle,
+						properties: nextProps,
+						updatedAt: now,
+					};
+					this.nodes.set(existing.id, nextNode);
+					this.broadcastUpsert(nextNode);
+					updated++;
+				} else {
+					unchanged++;
+				}
+				continue;
+			}
+
+			const tags: string[] = [];
+			if (source.provider === 'moodle') tags.push('moodle');
+			if (ev.categories) {
+				for (const cat of ev.categories) {
+					const cleanCat = cat.replace(/^#/, '').trim();
+					if (cleanCat && !tags.includes(cleanCat)) tags.push(cleanCat);
+				}
+			}
+
+			const bodyLines: string[] = [];
+			bodyLines.push(`Source: ${source.name}${source.provider === 'moodle' ? ' (Moodle)' : ''}`);
+			if (ev.categories && ev.categories.length > 0) {
+				bodyLines.push(`Course: ${ev.categories.join(', ')}`);
+			}
+			if (ev.startTime) {
+				bodyLines.push(`Due time: ${ev.date} ${ev.startTime}`);
+			}
+			if (ev.url) {
+				bodyLines.push(`Link: ${ev.url}`);
+			}
+			if (ev.description) {
+				bodyLines.push('', ev.description);
+			}
+
+			const props: Record<string, PropertyValue> = {
+				taskMode: 'deadline',
+				status: 'todo',
+				due: ev.date,
+				externalSourceId: source.id,
+				externalUid: ev.uid,
+				externalProvider: source.provider ?? 'generic',
+				externalCalendarName: source.name,
+			};
+			if (ev.startTime) props.dueTime = ev.startTime;
+			if (tags.length > 0) props.tags = tags;
+			if (ev.url) props.externalUrl = ev.url;
+
+			const id = `node-ext-${now}-${++nodeSeq}`;
+			const node: GridlineNode = {
+				id,
+				nodeType: 'task',
+				title: cleanTitle,
+				body: bodyLines.join('\n'),
+				collections: [],
+				properties: props,
+				createdAt: now,
+				updatedAt: now,
+			};
+			this.nodes.set(id, node);
+			this.order.push(id);
+			existingByUid.set(ev.uid, node);
+			this.broadcastUpsert(node);
+			created++;
+		}
+
+		if (created > 0 || updated > 0) {
+			this.scheduleSave();
+		}
+
+		return {
+			created,
+			updated,
+			unchanged,
+			totalDeadlines: deadlineEvents.length,
+		};
 	}
 
 	dispose(): void {

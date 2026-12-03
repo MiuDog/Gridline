@@ -260,20 +260,41 @@ export interface MatrixViewConfig extends BaseViewConfig {
 	showUnassignedTray: boolean;
 }
 
+export type ExternalCalendarProvider = 'generic' | 'moodle';
+
+export const EXTERNAL_CALENDAR_SYNC_INTERVALS = [
+	{ value: 0, label: 'Manual only' },
+	{ value: 15, label: 'Every 15 min' },
+	{ value: 30, label: 'Every 30 min' },
+	{ value: 60, label: 'Every 1 hour' },
+	{ value: 180, label: 'Every 3 hours' },
+	{ value: 360, label: 'Every 6 hours' },
+	{ value: 1440, label: 'Every 24 hours' },
+] as const;
+
 export interface ExternalCalendarSource {
 	id: string;
-	/** Account group label, e.g. "Personal Google", "Work Outlook", "iCloud" */
+	/** Account group label, e.g. "Personal Google", "Work Outlook", "iCloud", "Moodle" */
 	accountLabel?: string;
+	/** Calendar provider type ('moodle' enables Moodle deadline parsing & task import) */
+	provider?: ExternalCalendarProvider;
 	name: string;
 	url: string;
 	color: SemanticColor;
 	enabled: boolean;
+	/** Periodic auto-fetch interval in minutes (0 = manual only; defaults to 60 for Moodle, 15 otherwise) */
+	syncIntervalMinutes?: number;
+	/** When true (default for Moodle), deadline events are synced as Gridline deadline tasks (taskMode: 'deadline') */
+	importDeadlinesAsTasks?: boolean;
+	/** Timestamp (ms) of last successful fetch/sync */
+	lastSyncedAt?: number;
 }
 
 export interface ExternalCalendarEvent {
 	uid: string;
 	calendarId: string;
 	calendarName: string;
+	provider?: ExternalCalendarProvider;
 	color: SemanticColor;
 	title: string;
 	/** YYYY-MM-DD */
@@ -286,6 +307,10 @@ export interface ExternalCalendarEvent {
 	location?: string;
 	description?: string;
 	url?: string;
+	/** ICS CATEGORIES (e.g. Moodle course shortname) */
+	categories?: string[];
+	/** True when identified as a deadline event (e.g. Moodle assignment/quiz due date) */
+	isDeadline?: boolean;
 }
 
 export interface CalendarViewConfig extends BaseViewConfig {

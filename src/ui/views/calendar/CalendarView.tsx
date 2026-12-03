@@ -13,11 +13,14 @@ import {
 	Trash2,
 } from 'lucide-react';
 import {
+	EXTERNAL_CALENDAR_SYNC_INTERVALS,
 	SEMANTIC_COLORS,
 	getPropertyValue,
+	isMoodleDeadlineEvent,
 	pickDeterministicColor,
 	type CalendarViewConfig,
 	type ExternalCalendarEvent,
+	type ExternalCalendarProvider,
 	type ExternalCalendarSource,
 	type NotePreviewBridge,
 	type PropertyPatch,
@@ -38,6 +41,10 @@ export interface CalendarViewProps {
 	previewBridge?: NotePreviewBridge;
 	calendarFetcher?: ExternalCalendarFetcher;
 	globalExternalCalendars?: ExternalCalendarSource[];
+	onSyncExternalDeadlines?: (
+		source: ExternalCalendarSource,
+		events: ExternalCalendarEvent[],
+	) => void;
 	onOpenSidePeek(recordId: string): void;
 	onPatchRecord(recordId: string, patch: PropertyPatch, label?: string): void;
 	onDeleteRecords?(recordIds: string[]): void;
@@ -93,6 +100,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	previewBridge,
 	calendarFetcher,
 	globalExternalCalendars = [],
+	onSyncExternalDeadlines,
 	onOpenSidePeek,
 	onPatchRecord,
 	onDeleteRecords,
@@ -136,32 +144,87 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	const [extEvents, setExtEvents] = useState<ExternalCalendarEvent[]>([]);
 	const [extErrors, setExtErrors] = useState<Record<string, string>>({});
 	const [syncing, setSyncing] = useState(false);
+	const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+	const [newCalProvider, setNewCalProvider] = useState<ExternalCalendarProvider>('generic');
 	const [newCalName, setNewCalName] = useState('');
 	const [newCalUrl, setNewCalUrl] = useState('');
 	const [newCalColor, setNewCalColor] = useState<SemanticColor>('purple');
+	const [newCalInterval, setNewCalInterval] = useState<number>(60);
+	const [newCalImportDeadlines, setNewCalImportDeadlines] = useState<boolean>(false);
+
+	const activeSourcesRef = useRef(activeExternalSources);
+	activeSourcesRef.current = activeExternalSources;
+
+	// Stable fingerprint excluding `lastSyncedAt` so timestamp updates don't re-trigger fetch loops
+	const activeSourcesKey = useMemo(
+		() =>
+			activeExternalSources
+				.map(
+					(s) =>
+						`${s.id}|${s.url}|${s.enabled}|${s.provider ?? 'generic'}|${s.syncIntervalMinutes ?? ''}|${s.importDeadlinesAsTasks ?? ''}`,
+				)
+				.join(';;'),
+		[activeExternalSources],
+	);
 
 	const syncExternalCalendars = useCallback(
 		async (forceRefresh = false) => {
-			if (!calendarFetcher || activeExternalSources.length === 0) {
+			const sources = activeSourcesRef.current;
+			if (!calendarFetcher || sources.length === 0) {
 				setExtEvents([]);
 				setExtErrors({});
 				return;
 			}
 			setSyncing(true);
 			try {
-				const res = await calendarFetcher.fetchAll(activeExternalSources, forceRefresh);
+				const res = await calendarFetcher.fetchAll(sources, forceRefresh);
 				setExtEvents(res.events);
 				setExtErrors(res.errors);
+				setLastSyncedAt(Date.now());
+
+				if (onSyncExternalDeadlines) {
+					for (const src of sources) {
+						const shouldImport =
+							typeof src.importDeadlinesAsTasks === 'boolean'
+								? src.importDeadlinesAsTasks
+								: src.provider === 'moodle';
+						if (!shouldImport) continue;
+						const srcEvents = res.events.filter((ev) => ev.calendarId === src.id);
+						if (srcEvents.length > 0) {
+							onSyncExternalDeadlines(src, srcEvents);
+						}
+					}
+				}
 			} finally {
 				setSyncing(false);
 			}
 		},
-		[calendarFetcher, activeExternalSources],
+		[calendarFetcher, onSyncExternalDeadlines],
 	);
 
 	useEffect(() => {
 		void syncExternalCalendars(false);
-	}, [syncExternalCalendars]);
+	}, [syncExternalCalendars, activeSourcesKey]);
+
+	// Periodic auto-fetch for active sources with a configured sync interval (> 0 min)
+	useEffect(() => {
+		const intervals = activeSourcesRef.current
+			.map((s) =>
+				typeof s.syncIntervalMinutes === 'number'
+					? s.syncIntervalMinutes
+					: s.provider === 'moodle'
+						? 60
+						: 0,
+			)
+			.filter((m) => m > 0);
+		if (intervals.length === 0) return;
+
+		const minIntervalMs = Math.min(...intervals) * 60_000;
+		const timer = setInterval(() => {
+			void syncExternalCalendars(true);
+		}, minIntervalMs);
+		return () => clearInterval(timer);
+	}, [syncExternalCalendars, activeSourcesKey]);
 
 	const schemaMap = useMemo(() => new Map(schemas.map((s) => [s.id, s])), [schemas]);
 	const dateSchema = schemaMap.get(view.datePropertyId);
@@ -204,9 +267,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 		return { byDate: map, unscheduled: none };
 	}, [records, dateSchema, dateKey]);
 
+	const deadlineImportedSourceIds = useMemo(() => {
+		const ids = new Set<string>();
+		if (!onSyncExternalDeadlines) return ids;
+		for (const src of activeExternalSources) {
+			const shouldImport =
+				typeof src.importDeadlinesAsTasks === 'boolean'
+					? src.importDeadlinesAsTasks
+					: src.provider === 'moodle';
+			if (shouldImport) ids.add(src.id);
+		}
+		return ids;
+	}, [activeExternalSources, onSyncExternalDeadlines]);
+
 	const extByDate = useMemo(() => {
 		const map = new Map<string, ExternalCalendarEvent[]>();
 		for (const ev of extEvents) {
+			// Skip raw overlay pill if this event was already imported as a Gridline Deadline task
+			if (
+				deadlineImportedSourceIds.has(ev.calendarId) &&
+				(ev.isDeadline ?? isMoodleDeadlineEvent(ev))
+			) {
+				continue;
+			}
 			let list = map.get(ev.date);
 			if (!list) {
 				list = [];
@@ -215,7 +298,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 			list.push(ev);
 		}
 		return map;
-	}, [extEvents]);
+	}, [extEvents, deadlineImportedSourceIds]);
 
 	const monthLabel = useMemo(() => {
 		return new Date(cursor.year, cursor.month, 1).toLocaleDateString(undefined, {
@@ -298,20 +381,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	const handleAddExternalCalendar = () => {
 		const url = newCalUrl.trim();
 		if (!url) return;
-		const name = newCalName.trim() || 'External Calendar';
+		const isMoodle = newCalProvider === 'moodle';
+		const name = newCalName.trim() || (isMoodle ? 'Moodle Deadlines' : 'External Calendar');
 		const next: ExternalCalendarSource = {
-			id: `ext-${Date.now().toString(36)}`,
+			id: `${isMoodle ? 'moodle' : 'ext'}-${Date.now().toString(36)}`,
+			provider: newCalProvider,
 			name,
 			url,
 			color: newCalColor,
 			enabled: true,
+			syncIntervalMinutes: newCalInterval,
+			importDeadlinesAsTasks: newCalImportDeadlines,
 		};
 		onUpdateView((v) => ({
 			...v,
 			externalCalendars: [...(v.externalCalendars ?? []), next],
 		}));
+		setNewCalProvider('generic');
 		setNewCalName('');
 		setNewCalUrl('');
+		setNewCalColor('purple');
+		setNewCalInterval(60);
+		setNewCalImportDeadlines(false);
 	};
 
 	const toggleGlobalCalendar = (calId: string) => {
@@ -401,7 +492,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 								tabIndex={0}
 								data-active={enabledExtCount > 0 ? 'true' : undefined}
 								className="gl-flat text-[11px]"
-								title="Connect external calendars (Google / iCloud / Outlook .ics)"
+								title="Connect external calendars (Google / iCloud / Outlook / Moodle .ics)"
 							>
 								<CalendarSync className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
 								<span>ICS{enabledExtCount > 0 ? ` (${enabledExtCount})` : ''}</span>
@@ -409,17 +500,25 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 						</Popover.Trigger>
 						<Popover.Portal container={portalContainer}>
 							<Popover.Content className="gl-popover w-80 space-y-3 p-3" align="end" sideOffset={6}>
-								<div className="flex items-center justify-between">
-									<span className="text-xs font-semibold">External Calendars</span>
+								<div className="flex items-center justify-between gap-2">
+									<div>
+										<div className="text-xs font-semibold">External Calendars</div>
+										{lastSyncedAt && (
+											<div className="text-[10px]" style={{ color: 'var(--gl-text-faint)' }}>
+												Synced {new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+											</div>
+										)}
+									</div>
 									{activeExternalSources.length > 0 && (
 										<div
 											role="button"
 											tabIndex={0}
 											onClick={() => void syncExternalCalendars(true)}
-											className="gl-flat-icon"
-											title="Refresh feeds now"
+											className="gl-flat text-[11px]"
+											title="Refresh feeds and sync deadlines now"
 										>
-											<RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+											<RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
+											<span>{syncing ? 'Syncing…' : 'Sync now'}</span>
 										</div>
 									)}
 								</div>
@@ -430,25 +529,48 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 										<div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gl-text-faint)' }}>
 											Connected Accounts (Settings)
 										</div>
-										{enabledGlobalSources.map((src) => (
-											<div
-												key={src.id}
-												className="rounded border px-2 py-1.5 text-xs"
-												style={{ borderColor: 'var(--gl-border)' }}
-											>
-												<label className="flex cursor-pointer items-center gap-1.5">
-													<input
-														type="checkbox"
-														checked={selectedGlobalIds.has(src.id)}
-														onChange={() => toggleGlobalCalendar(src.id)}
-														className="accent-[var(--gl-accent)]"
-													/>
-													<span
-														className="h-2 w-2 shrink-0 rounded-full"
-														style={{ backgroundColor: `var(--gl-tag-${src.color}-fg)` }}
-													/>
-													<span className="truncate font-medium">{src.name}</span>
-													{src.accountLabel && (
+										{enabledGlobalSources.map((src) => {
+											const intervalMin =
+												typeof src.syncIntervalMinutes === 'number'
+													? src.syncIntervalMinutes
+													: src.provider === 'moodle'
+														? 60
+														: 0;
+											const intervalLabel =
+												intervalMin > 0
+													? intervalMin >= 60
+														? `${intervalMin / 60}h`
+														: `${intervalMin}m`
+													: 'Manual';
+											return (
+												<div
+													key={src.id}
+													className="rounded border px-2 py-1.5 text-xs"
+													style={{ borderColor: 'var(--gl-border)' }}
+												>
+													<label className="flex cursor-pointer items-center gap-1.5">
+														<input
+															type="checkbox"
+															checked={selectedGlobalIds.has(src.id)}
+															onChange={() => toggleGlobalCalendar(src.id)}
+															className="accent-[var(--gl-accent)]"
+														/>
+														<span
+															className="h-2 w-2 shrink-0 rounded-full"
+															style={{ backgroundColor: `var(--gl-tag-${src.color}-fg)` }}
+														/>
+														<span className="truncate font-medium">{src.name}</span>
+														{src.provider === 'moodle' && (
+															<span
+																className="shrink-0 rounded px-1 text-[10px] font-medium"
+																style={{
+																	backgroundColor: 'var(--gl-tag-red-bg)',
+																	color: 'var(--gl-tag-red-fg)',
+																}}
+															>
+																Moodle
+															</span>
+														)}
 														<span
 															className="ml-auto shrink-0 rounded px-1 text-[10px]"
 															style={{
@@ -456,21 +578,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 																color: 'var(--gl-text-muted)',
 															}}
 														>
-															{src.accountLabel}
+															{intervalLabel}
 														</span>
+													</label>
+													{extErrors[src.id] && (
+														<div className="mt-1 text-[10.5px]" style={{ color: 'var(--gl-tag-red-fg)' }}>
+															{extErrors[src.id]}
+														</div>
 													)}
-												</label>
-												{extErrors[src.id] && (
-													<div className="mt-1 text-[10.5px]" style={{ color: 'var(--gl-tag-red-fg)' }}>
-														{extErrors[src.id]}
-													</div>
-												)}
-											</div>
-										))}
+												</div>
+											);
+										})}
 									</div>
 								) : (
 									<div className="rounded px-2 py-1.5 text-[11px]" style={{ backgroundColor: 'var(--gl-surface)', color: 'var(--gl-text-muted)' }}>
-										Connect multiple accounts in <strong>Gridline Settings → External calendar accounts</strong>, then pick which ones to display here.
+										Connect Google, iCloud, Outlook, or Moodle accounts in <strong>Gridline Settings → External calendar accounts</strong>, or add one below.
 									</div>
 								)}
 
@@ -482,7 +604,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 										{localSources.map((src) => (
 											<div
 												key={src.id}
-												className="rounded border px-2 py-1.5 text-xs"
+												className="space-y-1 rounded border px-2 py-1.5 text-xs"
 												style={{ borderColor: 'var(--gl-border)' }}
 											>
 												<div className="flex items-center justify-between gap-2">
@@ -505,7 +627,49 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 															style={{ backgroundColor: `var(--gl-tag-${src.color}-fg)` }}
 														/>
 														<span className="truncate font-medium">{src.name}</span>
+														{src.provider === 'moodle' && (
+															<span
+																className="shrink-0 rounded px-1 text-[10px] font-medium"
+																style={{
+																	backgroundColor: 'var(--gl-tag-red-bg)',
+																	color: 'var(--gl-tag-red-fg)',
+																}}
+															>
+																Moodle
+															</span>
+														)}
 													</label>
+													<select
+														value={String(
+															typeof src.syncIntervalMinutes === 'number'
+																? src.syncIntervalMinutes
+																: src.provider === 'moodle'
+																	? 60
+																	: 0,
+														)}
+														onChange={(e) => {
+															const mins = Number(e.target.value);
+															onUpdateView((v) => ({
+																...v,
+																externalCalendars: (v.externalCalendars ?? []).map((c) =>
+																	c.id === src.id ? { ...c, syncIntervalMinutes: mins } : c,
+																),
+															}));
+														}}
+														className="rounded border px-1 py-0.5 text-[10px] outline-none"
+														style={{
+															borderColor: 'var(--gl-border)',
+															backgroundColor: 'var(--gl-surface)',
+															color: 'var(--gl-text-muted)',
+														}}
+														title="Auto-sync interval"
+													>
+														{EXTERNAL_CALENDAR_SYNC_INTERVALS.map((opt) => (
+															<option key={opt.value} value={String(opt.value)}>
+																{opt.label}
+															</option>
+														))}
+													</select>
 													<div
 														role="button"
 														tabIndex={0}
@@ -534,13 +698,52 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
 								<div className="space-y-1.5 border-t pt-2" style={{ borderColor: 'var(--gl-border)' }}>
 									<div className="text-[11px]" style={{ color: 'var(--gl-text-muted)' }}>
-										Add Google / iCloud / Outlook iCal (.ics) URL:
+										Add Google / iCloud / Outlook / Moodle (.ics) URL:
+									</div>
+									<div className="flex items-center gap-1.5">
+										<select
+											value={newCalProvider}
+											onChange={(e) => {
+												const next = e.target.value as ExternalCalendarProvider;
+												setNewCalProvider(next);
+												if (next === 'moodle') {
+													setNewCalImportDeadlines(true);
+													if (newCalColor === 'purple') setNewCalColor('red');
+													if (!newCalName) setNewCalName('Moodle Deadlines');
+													if (newCalInterval === 0) setNewCalInterval(60);
+												} else {
+													setNewCalImportDeadlines(false);
+												}
+											}}
+											className="flex-1 rounded border px-2 py-1 text-xs outline-none"
+											style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
+										>
+											<option value="generic">Generic ICS</option>
+											<option value="moodle">Moodle (Deadlines)</option>
+										</select>
+										<select
+											value={String(newCalInterval)}
+											onChange={(e) => setNewCalInterval(Number(e.target.value))}
+											className="rounded border px-1.5 py-1 text-xs outline-none"
+											style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
+											title="Periodic auto-fetch interval"
+										>
+											{EXTERNAL_CALENDAR_SYNC_INTERVALS.map((opt) => (
+												<option key={opt.value} value={String(opt.value)}>
+													{opt.label}
+												</option>
+											))}
+										</select>
 									</div>
 									<input
 										type="text"
 										value={newCalName}
 										onChange={(e) => setNewCalName(e.target.value)}
-										placeholder="Calendar name (e.g. Google Work)"
+										placeholder={
+											newCalProvider === 'moodle'
+												? 'Calendar name (e.g. Moodle Deadlines)'
+												: 'Calendar name (e.g. Google Work)'
+										}
 										className="w-full rounded border px-2 py-1 text-xs outline-none"
 										style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
 									/>
@@ -548,13 +751,26 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 										type="url"
 										value={newCalUrl}
 										onChange={(e) => setNewCalUrl(e.target.value)}
-										placeholder="https://...basic.ics or webcal://..."
+										placeholder={
+											newCalProvider === 'moodle'
+												? 'https://moodle.../calendar/export_execute.php?...'
+												: 'https://...basic.ics or webcal://...'
+										}
 										className="w-full rounded border px-2 py-1 text-xs outline-none"
 										style={{ borderColor: 'var(--gl-border)', backgroundColor: 'var(--gl-surface)' }}
 									/>
+									<label className="flex cursor-pointer items-center gap-1.5 text-[11px]" style={{ color: 'var(--gl-text-muted)' }}>
+										<input
+											type="checkbox"
+											checked={newCalImportDeadlines}
+											onChange={(e) => setNewCalImportDeadlines(e.target.checked)}
+											className="accent-[var(--gl-accent)]"
+										/>
+										<span>Import deadlines as Deadline tasks</span>
+									</label>
 									<div className="flex items-center justify-between gap-2 pt-0.5">
 										<div className="flex items-center gap-1">
-											{SEMANTIC_COLORS.slice(2, 8).map((c) => (
+											{SEMANTIC_COLORS.slice(2, 9).map((c) => (
 												<div
 													key={c}
 													role="button"

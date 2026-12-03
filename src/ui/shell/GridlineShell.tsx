@@ -9,6 +9,7 @@ import {
 	type BoardViewConfig,
 	type CalendarViewConfig,
 	type DataSourceAdapter,
+	type ExternalCalendarEvent,
 	type ExternalCalendarSource,
 	type HobbyListViewConfig,
 	type MatrixViewConfig,
@@ -38,6 +39,11 @@ export interface GridlineShellProps {
 	previewBridge?: NotePreviewBridge;
 	calendarFetcher?: ExternalCalendarFetcher;
 	globalExternalCalendars?: ExternalCalendarSource[];
+	onSyncExternalDeadlines?: (
+		source: ExternalCalendarSource,
+		events: ExternalCalendarEvent[],
+	) => void;
+	todayDeadlineRangeDays?: number;
 	toolbarMode?: ToolbarMode;
 	autoHeight?: boolean;
 	maxHeight?: number;
@@ -50,6 +56,8 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 	previewBridge,
 	calendarFetcher,
 	globalExternalCalendars = [],
+	onSyncExternalDeadlines,
+	todayDeadlineRangeDays = 7,
 	toolbarMode = 'minimal',
 	autoHeight = true,
 	maxHeight,
@@ -261,6 +269,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					referenceableNodes={referenceableNodes}
 					schemas={mergedSchema}
 					view={activeView as TodayViewConfig}
+					deadlineRangeDays={todayDeadlineRangeDays}
 					previewBridge={previewBridge}
 					onOpenSidePeek={state.openSidePeek}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
@@ -338,6 +347,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					previewBridge={previewBridge}
 					calendarFetcher={calendarFetcher}
 					globalExternalCalendars={globalExternalCalendars}
+					onSyncExternalDeadlines={onSyncExternalDeadlines}
 					onOpenSidePeek={state.openSidePeek}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
 					onDeleteRecords={(ids) => void state.deleteRecords(ids)}

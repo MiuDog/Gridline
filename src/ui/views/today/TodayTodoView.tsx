@@ -18,6 +18,8 @@ export interface TodayTodoViewProps {
 	referenceableNodes?: RecordItem[];
 	schemas: PropertySchema[];
 	view: TodayViewConfig;
+	/** Number of days ahead to show upcoming deadline tasks (0 = all upcoming). */
+	deadlineRangeDays?: number;
 	previewBridge?: NotePreviewBridge;
 	onOpenSidePeek(recordId: string): void;
 	onPatchRecord(recordId: string, patch: PropertyPatch, label?: string): void;
@@ -77,6 +79,7 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 	referenceableNodes = [],
 	schemas,
 	view,
+	deadlineRangeDays = 7,
 	previewBridge,
 	onOpenSidePeek,
 	onPatchRecord,
@@ -115,7 +118,10 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 				if (due === todayIso) {
 					todayList.push(rec);
 				} else if (due && due > todayIso && !isDone) {
-					deadlineList.push(rec);
+					const diff = daysUntil(todayIso, due);
+					if (deadlineRangeDays <= 0 || diff <= deadlineRangeDays) {
+						deadlineList.push(rec);
+					}
 				} else if (view.includeOverdue && due && due < todayIso && !isDone) {
 					overdueList.push(rec);
 				}
@@ -150,7 +156,7 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 			overdueItems: overdueList,
 			upcomingDeadlines: deadlineList,
 		};
-	}, [records, todayDate, todayIso, view.includeOverdue]);
+	}, [records, todayDate, todayIso, view.includeOverdue, deadlineRangeDays]);
 
 	const allVisible = useMemo(
 		() => [...overdueItems, ...todayItems, ...upcomingDeadlines],
@@ -296,6 +302,10 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 
 	const hasTodaySection = overdueItems.length > 0 || todayItems.length > 0;
 	const hasDeadlineSection = upcomingDeadlines.length > 0;
+	const deadlineSectionLabel =
+		deadlineRangeDays > 0
+			? `Upcoming Deadlines (Next ${deadlineRangeDays}d)`
+			: 'Upcoming Deadlines';
 
 	return (
 		<div
@@ -392,7 +402,7 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 							style={{ color: 'var(--gl-text-faint)' }}
 						>
 							<div className="h-px flex-1" style={{ backgroundColor: 'var(--gl-border)' }} />
-							<span>Upcoming Deadlines</span>
+							<span>{deadlineSectionLabel}</span>
 							<div className="h-px flex-1" style={{ backgroundColor: 'var(--gl-border)' }} />
 						</div>
 					)}
@@ -404,7 +414,7 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 									className="mb-1 px-2 text-[10.5px] font-semibold uppercase tracking-wider"
 									style={{ color: 'var(--gl-text-faint)' }}
 								>
-									Upcoming Deadlines
+									{deadlineSectionLabel}
 								</div>
 							)}
 							{upcomingDeadlines.map((rec) => renderRow(rec, 'deadline'))}
