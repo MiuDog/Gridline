@@ -287,10 +287,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
 						</div>
 					) : (
 						<div className="relative">
-							{/* Today vertical line */}
+							{/* Today vertical line (below sticky left Task column z-25) */}
 							{todayOffsetPx >= 0 && todayOffsetPx <= dayCount * dayWidth && (
 								<div
-									className="pointer-events-none absolute bottom-0 top-0 z-10 w-px"
+									className="pointer-events-none absolute bottom-0 top-0 z-[5] w-px"
 									style={{
 										left: 200 + todayOffsetPx,
 										backgroundColor: 'var(--gl-tag-red-fg)',
@@ -338,7 +338,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
 											</span>
 										</div>
 
-										<div className="relative flex h-full flex-1 items-center">
+										<div className="relative flex h-full flex-1 items-center overflow-hidden">
 											{/* Background day columns */}
 											<div className="pointer-events-none absolute inset-0 flex">
 												{days.map((d) => {
@@ -358,14 +358,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
 												})}
 											</div>
 
-											{/* Draggable & Resizable Gantt Bar */}
+											{/* Draggable & Resizable Gantt Bar (z-10, cleanly under sticky Task column z-25) */}
 											<div
 												onPointerDown={(e) => startBarDrag(rec, start, end, 'move', e)}
 												onDoubleClick={(e) => {
 													e.stopPropagation();
 													onOpenSidePeek(rec.id);
 												}}
-												className="group absolute z-20 flex h-6 cursor-grab items-center rounded px-2 text-[11px] font-medium active:cursor-grabbing"
+												className="group absolute z-10 flex h-6 cursor-grab items-center rounded px-2 text-[11px] font-medium active:cursor-grabbing"
 												style={{
 													left: leftPx,
 													width: Math.max(widthPx - 2, 24),
