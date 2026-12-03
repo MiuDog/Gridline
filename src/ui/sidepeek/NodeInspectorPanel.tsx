@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
+import { Maximize2, Minimize2, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
 import type {
 	DataSourceAdapter,
 	NotePreviewBridge,
@@ -128,6 +128,23 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 					Node Properties
 				</span>
 				<div className="flex items-center gap-1">
+					<div
+						role="button"
+						tabIndex={0}
+						data-active={record.properties.collapsed === true ? 'true' : undefined}
+						onClick={() => {
+							const next = record.properties.collapsed !== true;
+							onPatchRecord(record.id, { collapsed: next }, next ? 'Collapse node' : 'Expand node');
+						}}
+						title={record.properties.collapsed === true ? 'Expand node label (C)' : 'Collapse node label (C)'}
+						className="gl-flat-icon"
+					>
+						{record.properties.collapsed === true ? (
+							<Maximize2 className="h-3.5 w-3.5" />
+						) : (
+							<Minimize2 className="h-3.5 w-3.5" />
+						)}
+					</div>
 					{onUndo && (
 						<div
 							role="button"

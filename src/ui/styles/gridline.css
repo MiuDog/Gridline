@@ -413,6 +413,26 @@ body.theme-dark .gl-root,
 	background: var(--gl-accent-soft) !important;
 }
 
+/* Collapsed node hover reveal tooltip */
+.gl-node-hover-label {
+	pointer-events: none;
+	opacity: 0;
+	transform: translate(-50%, 4px);
+	transition: opacity 110ms ease, transform 110ms ease;
+	z-index: 40;
+}
+
+.gl-node-collapsed:hover .gl-node-hover-label,
+.gl-node-collapsed[data-selected="true"]:hover .gl-node-hover-label {
+	opacity: 1;
+	transform: translate(-50%, 0);
+}
+
+.gl-cal-collapsed:hover .gl-cal-hover-label {
+	opacity: 1;
+	pointer-events: none;
+}
+
 body.is-mobile .gl-root .gl-touch-target {
 	min-height: 40px;
 }

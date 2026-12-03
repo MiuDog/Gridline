@@ -238,6 +238,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					calendarFetcher={calendarFetcher}
 					onOpenSidePeek={state.openSidePeek}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
+					onDeleteRecords={(ids) => void state.deleteRecords(ids)}
 					onCreateRecord={(props) => void state.createNewRecord({ properties: props })}
 					onUpdateView={(updater) =>
 						state.updateViewConfig(activeView.id, (v) =>
@@ -253,6 +254,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					previewBridge={previewBridge}
 					onOpenSidePeek={state.openSidePeek}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
+					onDeleteRecords={(ids) => void state.deleteRecords(ids)}
 					onCreateRecord={(props) => void state.createNewRecord({ properties: props })}
 					onUpdateView={(updater) =>
 						state.updateViewConfig(activeView.id, (v) =>

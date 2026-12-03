@@ -215,20 +215,49 @@ export const TableView: React.FC<TableViewProps> = ({
 		} else if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
 			e.preventDefault();
 			setFocusCoord({ row: focusCoord.row, col: Math.max(0, focusCoord.col - 1) });
+		} else if (e.key === 'F2') {
+			e.preventDefault();
+			const rec = flatRecordsOnly[focusCoord.row];
+			if (rec) {
+				setEditingTitleId(rec.id);
+				setTitleDraft(rec.name);
+			}
 		} else if (e.key === 'Enter') {
 			e.preventDefault();
 			const colSchema = visibleColumns[focusCoord.col]?.schema;
 			const rec = flatRecordsOnly[focusCoord.row];
 			if (colSchema?.type === 'title' && rec) {
-				setEditingTitleId(rec.id);
-				setTitleDraft(rec.name);
+				onOpenSidePeek(rec.id);
 			} else {
 				setEditingCoord(focusCoord);
+			}
+		} else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+			const rec = flatRecordsOnly[focusCoord.row];
+			if (rec) {
+				e.preventDefault();
+				const nextCollapsed = rec.properties.collapsed !== true;
+				onPatchRecord(
+					rec.id,
+					{ collapsed: nextCollapsed },
+					nextCollapsed ? 'Collapse node' : 'Expand node',
+				);
 			}
 		} else if (e.key === ' ' && visibleColumns[focusCoord.col]?.schema.type === 'title') {
 			e.preventDefault();
 			const rec = flatRecordsOnly[focusCoord.row];
-			if (rec) onOpenSidePeek(rec.id);
+			if (rec) {
+				const nextStatus = rec.properties.status === 'done' ? 'todo' : 'done';
+				onPatchRecord(rec.id, { status: nextStatus }, `Mark ${nextStatus}`);
+			}
+		} else if (
+			(e.key === 'Delete' || e.key === 'Backspace') &&
+			visibleColumns[focusCoord.col]?.schema.type === 'title'
+		) {
+			const rec = flatRecordsOnly[focusCoord.row];
+			if (rec) {
+				e.preventDefault();
+				onDeleteRecords([rec.id]);
+			}
 		} else if (e.key === 'Escape') {
 			setFocusCoord(null);
 		}
@@ -447,17 +476,34 @@ export const TableView: React.FC<TableViewProps> = ({
 															/>
 														) : (
 															<div
-																onDoubleClick={() => {
-																	setEditingTitleId(record.id);
-																	setTitleDraft(record.name);
+																onDoubleClick={(e) => {
+																	e.stopPropagation();
+																	onOpenSidePeek(record.id);
 																}}
 																className="flex items-center justify-between gap-1.5 px-1"
 															>
 																<div className="min-w-0 flex-1 truncate text-[13px]">
-																	<RichWikilinkText
-																		text={record.name}
-																		previewBridge={previewBridge}
-																	/>
+																	{record.properties.collapsed === true ? (
+																		<>
+																			<span
+																				className="text-xs tracking-widest group-hover:hidden"
+																				style={{ color: 'var(--gl-text-faint)' }}
+																			>
+																				•••
+																			</span>
+																			<span className="hidden group-hover:inline">
+																				<RichWikilinkText
+																					text={record.name}
+																					previewBridge={previewBridge}
+																				/>
+																			</span>
+																		</>
+																	) : (
+																		<RichWikilinkText
+																			text={record.name}
+																			previewBridge={previewBridge}
+																		/>
+																	)}
 																</div>
 																<div
 																	role="button"
@@ -466,7 +512,7 @@ export const TableView: React.FC<TableViewProps> = ({
 																		e.stopPropagation();
 																		onOpenSidePeek(record.id);
 																	}}
-																	title="Inspect & edit properties"
+																	title="Inspect in right sidebar (or double-click)"
 																	className="gl-flat shrink-0 text-[10px] opacity-0 group-hover:opacity-100"
 																>
 																	<PanelRightOpen className="h-3 w-3" />

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import {
 	CalendarSync,
@@ -6,6 +6,8 @@ import {
 	ChevronRight,
 	ExternalLink,
 	MapPin,
+	Maximize2,
+	Minimize2,
 	Plus,
 	RefreshCw,
 	Trash2,
@@ -35,6 +37,7 @@ export interface CalendarViewProps {
 	calendarFetcher?: ExternalCalendarFetcher;
 	onOpenSidePeek(recordId: string): void;
 	onPatchRecord(recordId: string, patch: PropertyPatch, label?: string): void;
+	onDeleteRecords?(recordIds: string[]): void;
 	onCreateRecord(extraProps?: Record<string, string | number | boolean | null>): void;
 	onUpdateView(updater: (view: CalendarViewConfig) => CalendarViewConfig): void;
 }
@@ -47,6 +50,13 @@ function toIsoDate(d: Date): string {
 	const m = String(d.getMonth() + 1).padStart(2, '0');
 	const day = String(d.getDate()).padStart(2, '0');
 	return `${y}-${m}-${day}`;
+}
+
+function shiftIsoDate(iso: string, deltaDays: number): string {
+	const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+	if (!m) return iso;
+	const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays);
+	return toIsoDate(d);
 }
 
 function buildMonthGrid(year: number, month: number, weekStartsOn: 0 | 1): Date[] {
@@ -73,10 +83,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	calendarFetcher,
 	onOpenSidePeek,
 	onPatchRecord,
+	onDeleteRecords,
 	onCreateRecord,
 	onUpdateView,
 }) => {
 	const instanceId = useId();
+	const containerRef = useRef<HTMLDivElement>(null);
 	const today = useMemo(() => new Date(), []);
 	const todayIso = useMemo(() => toIsoDate(today), [today]);
 	const portalContainer = typeof document !== 'undefined' ? getGridlinePortalContainer() : undefined;
@@ -86,6 +98,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 		month: today.getMonth(),
 	}));
 	const [dragOverIso, setDragOverIso] = useState<string | null>(null);
+	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const [collapseAll, setCollapseAll] = useState(false);
 
 	// External calendar state
 	const externalSources = view.externalCalendars ?? [];
@@ -123,6 +137,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	const dateSchema = schemaMap.get(view.datePropertyId);
 	const statusSchema = schemaMap.get('status');
 	const dateKey = dateSchema?.key ?? view.datePropertyId;
+
+	const selectedRecord = useMemo(
+		() => (selectedId ? records.find((r) => r.id === selectedId) ?? null : null),
+		[selectedId, records],
+	);
 
 	const days = useMemo(
 		() => buildMonthGrid(cursor.year, cursor.month, view.weekStartsOn),
@@ -191,7 +210,54 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 			if (parsed.instanceId !== instanceId) return;
 			onPatchRecord(parsed.recordId, { [dateKey]: iso }, `Rescheduled to ${iso}`);
 		} catch {
-			// Ignore malformed drag payload
+			// Ignore
+		}
+	};
+
+	const handleKeyDown = (e: React.KeyboardEvent) => {
+		if (!selectedRecord) return;
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			onOpenSidePeek(selectedRecord.id);
+			return;
+		}
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			setSelectedId(null);
+			return;
+		}
+		if ((e.key === 'Delete' || e.key === 'Backspace') && onDeleteRecords) {
+			e.preventDefault();
+			onDeleteRecords([selectedRecord.id]);
+			setSelectedId(null);
+			return;
+		}
+		if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+			e.preventDefault();
+			const nextCollapsed = selectedRecord.properties.collapsed !== true;
+			onPatchRecord(
+				selectedRecord.id,
+				{ collapsed: nextCollapsed },
+				nextCollapsed ? 'Collapse node' : 'Expand node',
+			);
+			return;
+		}
+		if (e.key === ' ') {
+			e.preventDefault();
+			const nextStatus = selectedRecord.properties.status === 'done' ? 'todo' : 'done';
+			onPatchRecord(selectedRecord.id, { status: nextStatus }, `Mark ${nextStatus}`);
+			return;
+		}
+		if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+			const currentIso =
+				typeof selectedRecord.properties[dateKey] === 'string'
+					? String(selectedRecord.properties[dateKey]).slice(0, 10)
+					: todayIso;
+			const delta =
+				e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowDown' ? 7 : -7;
+			const nextIso = shiftIsoDate(currentIso, delta);
+			e.preventDefault();
+			onPatchRecord(selectedRecord.id, { [dateKey]: nextIso }, `Rescheduled to ${nextIso}`);
 		}
 	};
 
@@ -218,14 +284,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	const enabledExtCount = externalSources.filter((s) => s.enabled).length;
 
 	return (
-		<div className="flex flex-col">
+		<div
+			ref={containerRef}
+			tabIndex={0}
+			onClick={() => setSelectedId(null)}
+			onKeyDown={handleKeyDown}
+			className="flex flex-col outline-none"
+		>
 			{/* Month Navigation & External Calendar Sync Header */}
 			<div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
 				<div className="flex items-center gap-1">
 					<div
 						role="button"
 						tabIndex={0}
-						onClick={() => shiftMonth(-1)}
+						onClick={(e) => {
+							e.stopPropagation();
+							shiftMonth(-1);
+						}}
 						className="gl-flat-icon"
 						title="Previous month"
 					>
@@ -234,7 +309,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 					<div
 						role="button"
 						tabIndex={0}
-						onClick={() => setCursor({ year: today.getFullYear(), month: today.getMonth() })}
+						onClick={(e) => {
+							e.stopPropagation();
+							setCursor({ year: today.getFullYear(), month: today.getMonth() });
+						}}
 						className="gl-flat"
 					>
 						Today
@@ -242,17 +320,35 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 					<div
 						role="button"
 						tabIndex={0}
-						onClick={() => shiftMonth(1)}
+						onClick={(e) => {
+							e.stopPropagation();
+							shiftMonth(1);
+						}}
 						className="gl-flat-icon"
 						title="Next month"
 					>
 						<ChevronRight className="h-4 w-4" />
 					</div>
 					<span className="ml-2 text-xs font-semibold">{monthLabel}</span>
+					{selectedRecord && (
+						<span className="ml-2 hidden text-[11px] sm:inline" style={{ color: 'var(--gl-text-muted)' }}>
+							· Enter: Inspect · C: Collapse · Arrows: Shift date · Del: Delete
+						</span>
+					)}
 				</div>
 
-				<div className="flex items-center gap-1">
-					{/* External Calendar (.ics / webcal) Manager */}
+				<div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+					<div
+						role="button"
+						tabIndex={0}
+						data-active={collapseAll ? 'true' : undefined}
+						onClick={() => setCollapseAll((v) => !v)}
+						className="gl-flat text-[11px]"
+						title={collapseAll ? 'Expand all labels' : 'Collapse labels (hover to reveal)'}
+					>
+						{collapseAll ? <Maximize2 className="h-3 w-3" /> : <Minimize2 className="h-3 w-3" />}
+					</div>
+
 					<Popover.Root>
 						<Popover.Trigger asChild>
 							<div
@@ -375,12 +471,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 												/>
 											))}
 										</div>
-										<div
-											role="button"
-											tabIndex={0}
-											onClick={handleAddExternalCalendar}
-											className="gl-flat-accent"
-										>
+										<div role="button" tabIndex={0} onClick={handleAddExternalCalendar} className="gl-flat-accent">
 											<Plus className="h-3 w-3" />
 											<span>Connect</span>
 										</div>
@@ -462,7 +553,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 								<div
 									role="button"
 									tabIndex={0}
-									onClick={() => onCreateRecord({ [dateKey]: iso })}
+									onClick={(e) => {
+										e.stopPropagation();
+										onCreateRecord({ [dateKey]: iso });
+									}}
 									title={`Add item on ${iso}`}
 									className="gl-flat-icon opacity-0 group-hover:opacity-100"
 								>
@@ -471,38 +565,82 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 							</div>
 
 							<div className="space-y-1">
-								{/* Local Gridline editable items */}
 								{dayRecords.map((rec) => {
 									const statusVal = typeof rec.properties.status === 'string' ? rec.properties.status : '';
 									const statusOpt = statusSchema?.options?.find((o) => o.value === statusVal);
 									const dotColor = statusOpt?.color ?? (statusVal ? pickDeterministicColor(statusVal) : 'blue');
+									const isSelected = selectedId === rec.id;
+									const isCollapsed = collapseAll || rec.properties.collapsed === true;
+									const isDone = statusVal === 'done';
+
+									if (isCollapsed) {
+										return (
+											<div
+												key={rec.id}
+												draggable
+												onDragStart={(e) => handleDragStart(rec.id, e)}
+												onClick={(e) => {
+													e.stopPropagation();
+													setSelectedId(rec.id);
+													containerRef.current?.focus();
+												}}
+												onDoubleClick={(e) => {
+													e.stopPropagation();
+													onOpenSidePeek(rec.id);
+												}}
+												className="gl-cal-collapsed relative h-2.5 w-full cursor-pointer rounded-full"
+												style={{
+													backgroundColor: `var(--gl-tag-${dotColor}-fg)`,
+													outline: isSelected ? '2px solid var(--gl-accent)' : 'none',
+													outlineOffset: 1,
+													opacity: isDone ? 0.45 : 0.85,
+												}}
+											>
+												<div
+													className="gl-cal-hover-label gl-popover pointer-events-none absolute bottom-full left-0 z-40 mb-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-medium opacity-0 transition-opacity"
+												>
+													{rec.name}
+												</div>
+											</div>
+										);
+									}
 
 									return (
 										<div
 											key={rec.id}
 											draggable
 											onDragStart={(e) => handleDragStart(rec.id, e)}
-											onClick={() => onOpenSidePeek(rec.id)}
+											onClick={(e) => {
+												e.stopPropagation();
+												setSelectedId(rec.id);
+												containerRef.current?.focus();
+											}}
+											onDoubleClick={(e) => {
+												e.stopPropagation();
+												onOpenSidePeek(rec.id);
+											}}
 											className="flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] leading-tight"
 											style={{
 												backgroundColor: `var(--gl-tag-${dotColor}-bg)`,
 												color: `var(--gl-tag-${dotColor}-fg)`,
+												outline: isSelected ? '1.5px solid var(--gl-accent)' : 'none',
+												opacity: isDone ? 0.6 : 1,
 											}}
 										>
-											<span className="truncate font-medium">
+											<span className={`truncate font-medium ${isDone ? 'line-through' : ''}`}>
 												<RichWikilinkText text={rec.name} previewBridge={previewBridge} />
 											</span>
 										</div>
 									);
 								})}
 
-								{/* Synced External Calendar events (read-only detail popover) */}
 								{dayExternal.map((ev) => (
 									<Popover.Root key={`${ev.calendarId}-${ev.uid}`}>
 										<Popover.Trigger asChild>
 											<div
 												role="button"
 												tabIndex={0}
+												onClick={(e) => e.stopPropagation()}
 												className="flex cursor-pointer items-center gap-1 rounded border-l-2 px-1.5 py-0.5 text-[11px] leading-tight hover:bg-[var(--gl-surface-hover)]"
 												style={{
 													borderColor: `var(--gl-tag-${ev.color}-fg)`,
@@ -574,18 +712,31 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 					<span className="text-[11px] font-medium" style={{ color: 'var(--gl-text-muted)' }}>
 						Unscheduled ({unscheduled.length}):
 					</span>
-					{unscheduled.map((rec) => (
-						<div
-							key={rec.id}
-							draggable
-							onDragStart={(e) => handleDragStart(rec.id, e)}
-							onClick={() => onOpenSidePeek(rec.id)}
-							className="cursor-grab rounded border px-2 py-0.5 text-[11.5px] hover:bg-[var(--gl-surface-hover)]"
-							style={{ borderColor: 'var(--gl-border)' }}
-						>
-							<RichWikilinkText text={rec.name} previewBridge={previewBridge} />
-						</div>
-					))}
+					{unscheduled.map((rec) => {
+						const isSelected = selectedId === rec.id;
+						return (
+							<div
+								key={rec.id}
+								draggable
+								onDragStart={(e) => handleDragStart(rec.id, e)}
+								onClick={(e) => {
+									e.stopPropagation();
+									setSelectedId(rec.id);
+									containerRef.current?.focus();
+								}}
+								onDoubleClick={(e) => {
+									e.stopPropagation();
+									onOpenSidePeek(rec.id);
+								}}
+								className="cursor-grab rounded border px-2 py-0.5 text-[11.5px] hover:bg-[var(--gl-surface-hover)]"
+								style={{
+									borderColor: isSelected ? 'var(--gl-accent)' : 'var(--gl-border)',
+								}}
+							>
+								<RichWikilinkText text={rec.name} previewBridge={previewBridge} />
+							</div>
+						);
+					})}
 				</div>
 			)}
 		</div>
