@@ -90,10 +90,13 @@ export function createWorkspaceStore(options: {
 	initialConfig: WorkspaceConfig;
 	initialViewId?: string;
 	onConfigChange?: (nextConfig: WorkspaceConfig) => void;
+	onInspectRecord?: (recordId: string, schemas: PropertySchema[]) => void;
 }): WorkspaceStoreApi {
-	const { adapter, initialConfig, onConfigChange } = options;
+	const { adapter, initialConfig, onConfigChange, onInspectRecord } = options;
+	const usesSharedUndo = typeof adapter.undo === 'function' && typeof adapter.redo === 'function';
 	const undoManager = new UndoManager(50);
 	let unsubscribe: Unsubscribe | null = null;
+	let unsubscribeUndo: Unsubscribe | null = null;
 	let toastTimer: ReturnType<typeof setTimeout> | null = null;
 	let configSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -160,6 +163,7 @@ export function createWorkspaceStore(options: {
 					await adapter.patchRecord(
 						only.recordId,
 						direction === 'forward' ? only.forward : only.inverse,
+						tx.label,
 					);
 				} else {
 					await adapter.batchPatch(
@@ -167,6 +171,7 @@ export function createWorkspaceStore(options: {
 							id: entry.recordId,
 							patch: direction === 'forward' ? entry.forward : entry.inverse,
 						})),
+						tx.label,
 					);
 				}
 				// Clear overlay after confirmed write (adapter event will also refresh rawRecords)
@@ -240,6 +245,17 @@ export function createWorkspaceStore(options: {
 
 		const initialRecords = adapter.getSnapshot(initialConfig.source);
 		unsubscribe = adapter.subscribe(initialConfig.source, handleRecordEvent);
+		if (adapter.subscribeUndoState) {
+			unsubscribeUndo = adapter.subscribeUndoState((undoSnap) => {
+				set({
+					canUndo: undoSnap.canUndo,
+					canRedo: undoSnap.canRedo,
+					undoLabel: undoSnap.undoLabel,
+					redoLabel: undoSnap.redoLabel,
+				});
+			});
+		}
+		const initialUndo = adapter.getUndoState?.();
 
 		return {
 			config: initialConfig,
@@ -250,8 +266,10 @@ export function createWorkspaceStore(options: {
 			sidePeekRecordId: null,
 			selectedIds: [],
 			toast: null,
-			canUndo: false,
-			canRedo: false,
+			canUndo: initialUndo?.canUndo ?? false,
+			canRedo: initialUndo?.canRedo ?? false,
+			undoLabel: initialUndo?.undoLabel,
+			redoLabel: initialUndo?.redoLabel,
 
 			getEffectiveRecords() {
 				const { rawRecords, optimisticOverlay } = get();
@@ -278,6 +296,10 @@ export function createWorkspaceStore(options: {
 			},
 
 			openSidePeek(recordId) {
+				if (recordId && onInspectRecord) {
+					onInspectRecord(recordId, get().getMergedSchema());
+					return;
+				}
 				set({ sidePeekRecordId: recordId });
 			},
 
@@ -308,7 +330,7 @@ export function createWorkspaceStore(options: {
 				const record = get().getEffectiveRecords().find((r) => r.id === recordId);
 				if (!record) return;
 				const tx = createPatchTransaction(record, patch, label);
-				await applyTransaction(tx, 'forward', true);
+				await applyTransaction(tx, 'forward', !usesSharedUndo);
 				if (label && Object.keys(patch).length > 1) {
 					showToast(label, 'info', true);
 				}
@@ -325,7 +347,7 @@ export function createWorkspaceStore(options: {
 					.filter((x): x is { record: RecordItem; patch: PropertyPatch } => x !== null);
 				if (resolved.length === 0) return;
 				const tx = createBatchPatchTransaction(resolved, label);
-				await applyTransaction(tx, 'forward', true);
+				await applyTransaction(tx, 'forward', !usesSharedUndo);
 				showToast(`${label} (${resolved.length})`, 'info', true);
 			},
 
@@ -349,12 +371,16 @@ export function createWorkspaceStore(options: {
 						properties,
 					});
 					if (opts?.openPeek !== false) {
-						set({ sidePeekRecordId: created.id });
+						if (onInspectRecord) {
+							onInspectRecord(created.id, get().getMergedSchema());
+						} else {
+							set({ sidePeekRecordId: created.id });
+						}
 					}
-					showToast(`Created "${created.name}"`);
+					showToast(`Created "${created.name}"`, 'info', usesSharedUndo);
 					return created;
 				} catch (err) {
-					showToast(err instanceof Error ? err.message : 'Failed to create note', 'error');
+					showToast(err instanceof Error ? err.message : 'Failed to create item', 'error');
 					return null;
 				}
 			},
@@ -363,24 +389,33 @@ export function createWorkspaceStore(options: {
 				try {
 					await adapter.renameRecord(recordId, newTitle);
 				} catch (err) {
-					showToast(err instanceof Error ? err.message : 'Failed to rename note', 'error');
+					showToast(err instanceof Error ? err.message : 'Failed to rename item', 'error');
 				}
 			},
 
 			async deleteRecords(recordIds) {
 				if (recordIds.length === 0) return;
 				try {
-					for (const id of recordIds) {
-						await adapter.deleteRecord(id, true);
+					if (adapter.deleteRecordsBatch) {
+						await adapter.deleteRecordsBatch(recordIds, true);
+					} else {
+						for (const id of recordIds) {
+							await adapter.deleteRecord(id, true);
+						}
 					}
 					set({ selectedIds: [] });
-					showToast(`Moved ${recordIds.length} note(s) to trash`);
+					showToast(`Deleted ${recordIds.length} item(s)`, 'info', usesSharedUndo);
 				} catch (err) {
-					showToast(err instanceof Error ? err.message : 'Failed to delete note', 'error');
+					showToast(err instanceof Error ? err.message : 'Failed to delete item', 'error');
 				}
 			},
 
 			async undo() {
+				if (usesSharedUndo && adapter.undo) {
+					const label = await adapter.undo();
+					if (label) showToast(`Undid: ${label}`);
+					return;
+				}
 				const tx = undoManager.popUndo();
 				syncUndoMeta();
 				if (!tx) return;
@@ -389,6 +424,11 @@ export function createWorkspaceStore(options: {
 			},
 
 			async redo() {
+				if (usesSharedUndo && adapter.redo) {
+					const label = await adapter.redo();
+					if (label) showToast(`Redid: ${label}`);
+					return;
+				}
 				const tx = undoManager.popRedo();
 				syncUndoMeta();
 				if (!tx) return;
@@ -482,6 +522,10 @@ export function createWorkspaceStore(options: {
 				if (unsubscribe) {
 					unsubscribe();
 					unsubscribe = null;
+				}
+				if (unsubscribeUndo) {
+					unsubscribeUndo();
+					unsubscribeUndo = null;
 				}
 				if (toastTimer) clearTimeout(toastTimer);
 				if (configSaveTimer) clearTimeout(configSaveTimer);

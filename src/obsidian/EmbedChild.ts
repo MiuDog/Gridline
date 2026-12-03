@@ -132,10 +132,14 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 			};
 
 			// Every widget shares the single plugin-owned PluginNodeStore (decoupled from Vault)
+			// Clicking a node opens it directly in Obsidian's native Right Sidebar Inspector
 			const store = createWorkspaceStore({
 				adapter: this.plugin.nodeStore,
 				initialConfig: activeDoc.config,
 				onConfigChange: scheduleSaveWidgetConfig,
+				onInspectRecord: (recordId, schemas) => {
+					void this.plugin.inspectNode(recordId, schemas);
+				},
 			});
 			this.store = store;
 

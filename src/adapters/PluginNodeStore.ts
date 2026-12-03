@@ -9,6 +9,7 @@ import {
 	type RecordEvent,
 	type RecordItem,
 	type TaskProgressMeta,
+	type UndoStateSnapshot,
 	type Unsubscribe,
 } from '@core/index';
 
@@ -27,6 +28,7 @@ export interface GridlineNode {
 
 export interface NodeStoreFile {
 	schemaVersion: 1;
+	pluginVersion?: string;
 	nodes: GridlineNode[];
 	updatedAt: number;
 }
@@ -36,9 +38,34 @@ export interface PluginStorageLike {
 	read(path: string): Promise<string>;
 	write(path: string, data: string): Promise<void>;
 	mkdir(path: string): Promise<void>;
+	list?(path: string): Promise<{ files: string[]; folders: string[] }>;
+	remove?(path: string): Promise<void>;
+}
+
+interface NodeHistoryOp {
+	id: string;
+	label: string;
+	timestamp: number;
+	/** Nodes snapshot before the operation (only affected nodes + order indices) */
+	before: Array<{ node: GridlineNode | null; index: number; nodeId: string }>;
+	/** Nodes snapshot after the operation */
+	after: Array<{ node: GridlineNode | null; index: number; nodeId: string }>;
 }
 
 let nodeSeq = 0;
+let historySeq = 0;
+
+function cloneNode(node: GridlineNode): GridlineNode {
+	const props: Record<string, PropertyValue> = {};
+	for (const [k, v] of Object.entries(node.properties)) {
+		props[k] = Array.isArray(v) ? [...v] : v;
+	}
+	return {
+		...node,
+		collections: [...node.collections],
+		properties: props,
+	};
+}
 
 function computeTaskProgress(body: string): TaskProgressMeta {
 	const matches = body.match(/^\s*[-*]\s+\[([ xX])\]/gm);
@@ -78,57 +105,251 @@ function nodeToRecord(node: GridlineNode): RecordItem {
 	};
 }
 
+function parseNodeStorePayload(raw: string): NodeStoreFile | null {
+	try {
+		const parsed = JSON.parse(raw) as Partial<NodeStoreFile>;
+		if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.nodes)) {
+			return null;
+		}
+		const validNodes: GridlineNode[] = [];
+		for (const n of parsed.nodes) {
+			if (!n || typeof n.id !== 'string') continue;
+			validNodes.push({
+				id: n.id,
+				nodeType: n.nodeType ?? 'task',
+				title: typeof n.title === 'string' ? n.title : 'Untitled',
+				body: typeof n.body === 'string' ? n.body : '',
+				collections: Array.isArray(n.collections) ? n.collections : [],
+				properties: n.properties ?? {},
+				createdAt: typeof n.createdAt === 'number' ? n.createdAt : Date.now(),
+				updatedAt: typeof n.updatedAt === 'number' ? n.updatedAt : Date.now(),
+			});
+		}
+		return {
+			schemaVersion: 1,
+			pluginVersion: typeof parsed.pluginVersion === 'string' ? parsed.pluginVersion : undefined,
+			nodes: validNodes,
+			updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+		};
+	} catch {
+		return null;
+	}
+}
+
+const MAX_HISTORY = 100;
+const MAX_ROLLING_BACKUPS = 10;
+
 /**
  * Shared, plugin-owned data node repository stored in `.obsidian/plugins/gridline/nodes.json`.
- * Completely decoupled from Obsidian's native Vault files — all Gridline widgets (Table,
- * Calendar, 2×2 Coordinate Grid, etc.) subscribe to this single store and stay live-synced.
+ *
+ * Data Protection & Recovery guarantees:
+ * 1. Serialized write queue prevents concurrent write corruption.
+ * 2. Rolling last-known-good `nodes.backup.json` + automatic pre-upgrade snapshots in `backups/`.
+ * 3. Self-healing load automatically falls back to `nodes.backup.json` or latest snapshot if `nodes.json` is corrupted.
+ * 4. Empty-overwrite guard refuses to flush before `load()` completes.
+ * 5. Full-CRUD shared Undo/Redo stack (Create, Patch, Batch Patch, Rename, Body Edit, Delete/Batch Delete).
  */
 export class PluginNodeStore implements DataSourceAdapter {
 	private readonly storage: PluginStorageLike;
 	private readonly dirPath: string;
 	private readonly filePath: string;
+	private readonly backupPath: string;
+	private readonly tmpPath: string;
+	private readonly backupsDir: string;
+	private readonly pluginVersion: string;
+
 	private nodes = new Map<string, GridlineNode>();
 	private order: string[] = [];
 	private subscribers = new Set<{ scope: DataSourceScope; listener: (ev: RecordEvent) => void }>();
+	private undoListeners = new Set<(state: UndoStateSnapshot) => void>();
+	private undoStack: NodeHistoryOp[] = [];
+	private redoStack: NodeHistoryOp[] = [];
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
+	private writeChain: Promise<void> = Promise.resolve();
 	private loaded = false;
+	private dirty = false;
+	private recoveredFromBackup = false;
 
-	constructor(storage: PluginStorageLike, pluginDir: string) {
+	constructor(storage: PluginStorageLike, pluginDir: string, pluginVersion = '0.5.0') {
 		this.storage = storage;
 		this.dirPath = pluginDir.replace(/\\/g, '/').replace(/\/+$/, '');
 		this.filePath = `${this.dirPath}/nodes.json`;
+		this.backupPath = `${this.dirPath}/nodes.backup.json`;
+		this.tmpPath = `${this.dirPath}/nodes.json.tmp`;
+		this.backupsDir = `${this.dirPath}/backups`;
+		this.pluginVersion = pluginVersion;
+	}
+
+	get wasRecoveredFromBackup(): boolean {
+		return this.recoveredFromBackup;
+	}
+
+	get nodeCount(): number {
+		return this.nodes.size;
+	}
+
+	private hydrateFromPayload(payload: NodeStoreFile): void {
+		this.nodes.clear();
+		this.order = [];
+		for (const n of payload.nodes) {
+			this.nodes.set(n.id, cloneNode(n));
+			this.order.push(n.id);
+		}
 	}
 
 	async load(): Promise<void> {
 		if (this.loaded) return;
-		this.loaded = true;
-		try {
-			if (await this.storage.exists(this.filePath)) {
+
+		let payload: NodeStoreFile | null = null;
+		let loadedFromPrimary = false;
+
+		// 1. Try primary nodes.json
+		if (await this.storage.exists(this.filePath)) {
+			try {
 				const raw = await this.storage.read(this.filePath);
-				const parsed = JSON.parse(raw) as Partial<NodeStoreFile>;
-				if (Array.isArray(parsed.nodes)) {
-					this.nodes.clear();
-					this.order = [];
-					for (const n of parsed.nodes) {
-						if (!n || typeof n.id !== 'string') continue;
-						this.nodes.set(n.id, {
-							id: n.id,
-							nodeType: n.nodeType ?? 'task',
-							title: typeof n.title === 'string' ? n.title : 'Untitled',
-							body: typeof n.body === 'string' ? n.body : '',
-							collections: Array.isArray(n.collections) ? n.collections : [],
-							properties: n.properties ?? {},
-							createdAt: typeof n.createdAt === 'number' ? n.createdAt : Date.now(),
-							updatedAt: typeof n.updatedAt === 'number' ? n.updatedAt : Date.now(),
-						});
-						this.order.push(n.id);
+				payload = parseNodeStorePayload(raw);
+				if (payload) loadedFromPrimary = true;
+			} catch {
+				payload = null;
+			}
+		}
+
+		// 2. Self-healing fallback to nodes.backup.json
+		if (!payload && (await this.storage.exists(this.backupPath))) {
+			try {
+				const raw = await this.storage.read(this.backupPath);
+				payload = parseNodeStorePayload(raw);
+				if (payload) this.recoveredFromBackup = true;
+			} catch {
+				payload = null;
+			}
+		}
+
+		// 3. Self-healing fallback to newest snapshot in backups/
+		if (!payload && this.storage.list && (await this.storage.exists(this.backupsDir))) {
+			try {
+				const listed = await this.storage.list(this.backupsDir);
+				const sorted = listed.files
+					.filter((f) => f.endsWith('.json'))
+					.sort()
+					.reverse();
+				for (const candidate of sorted) {
+					const raw = await this.storage.read(candidate);
+					const parsed = parseNodeStorePayload(raw);
+					if (parsed) {
+						payload = parsed;
+						this.recoveredFromBackup = true;
+						break;
 					}
 				}
+			} catch {
+				// Ignore listing error
+			}
+		}
+
+		if (payload) {
+			this.hydrateFromPayload(payload);
+		}
+		this.loaded = true;
+
+		// 4. Pre-upgrade snapshot protection when pluginVersion changes
+		if (
+			payload &&
+			payload.nodes.length > 0 &&
+			payload.pluginVersion &&
+			payload.pluginVersion !== this.pluginVersion
+		) {
+			await this.createSnapshotBackup(`pre-${this.pluginVersion}`);
+		}
+
+		// 5. If we recovered from backup, immediately restore primary nodes.json safely
+		if (this.recoveredFromBackup && payload) {
+			this.dirty = true;
+			await this.flushSave();
+		} else if (loadedFromPrimary && payload && payload.pluginVersion !== this.pluginVersion) {
+			this.dirty = true;
+			await this.flushSave();
+		}
+
+		this.broadcastSnapshot();
+	}
+
+	async createSnapshotBackup(tag = 'manual'): Promise<string> {
+		if (!(await this.storage.exists(this.dirPath))) {
+			await this.storage.mkdir(this.dirPath);
+		}
+		if (!(await this.storage.exists(this.backupsDir))) {
+			await this.storage.mkdir(this.backupsDir);
+		}
+		const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+		const safeTag = tag.replace(/[^a-zA-Z0-9._-]+/g, '-');
+		const snapshotPath = `${this.backupsDir}/nodes-${stamp}-${safeTag}.json`;
+		const serialized = JSON.stringify(this.buildFilePayload(), null, 2);
+		await this.storage.write(snapshotPath, serialized);
+		await this.pruneOldBackups();
+		return snapshotPath;
+	}
+
+	private async pruneOldBackups(): Promise<void> {
+		if (!this.storage.list || !this.storage.remove) return;
+		try {
+			const listed = await this.storage.list(this.backupsDir);
+			const files = listed.files.filter((f) => f.endsWith('.json')).sort();
+			while (files.length > MAX_ROLLING_BACKUPS) {
+				const oldest = files.shift();
+				if (oldest) await this.storage.remove(oldest);
 			}
 		} catch {
-			// Start clean if nodes.json is missing or corrupted
+			// Non-fatal
 		}
-		this.broadcastSnapshot();
+	}
+
+	async restoreLatestBackup(): Promise<boolean> {
+		const candidates: string[] = [];
+		if (this.storage.list && (await this.storage.exists(this.backupsDir))) {
+			try {
+				const listed = await this.storage.list(this.backupsDir);
+				candidates.push(
+					...listed.files
+						.filter((f) => f.endsWith('.json'))
+						.sort()
+						.reverse(),
+				);
+			} catch {
+				// Ignore
+			}
+		}
+		if (await this.storage.exists(this.backupPath)) {
+			candidates.push(this.backupPath);
+		}
+
+		for (const path of candidates) {
+			try {
+				const raw = await this.storage.read(path);
+				const parsed = parseNodeStorePayload(raw);
+				if (parsed) {
+					this.hydrateFromPayload(parsed);
+					this.dirty = true;
+					await this.flushSave();
+					this.broadcastSnapshot();
+					return true;
+				}
+			} catch {
+				// Try next candidate
+			}
+		}
+		return false;
+	}
+
+	private buildFilePayload(): NodeStoreFile {
+		return {
+			schemaVersion: 1,
+			pluginVersion: this.pluginVersion,
+			nodes: this.order
+				.map((id) => this.nodes.get(id))
+				.filter((n): n is GridlineNode => Boolean(n)),
+			updatedAt: Date.now(),
+		};
 	}
 
 	/** One-time helper to import legacy per-widget inline items into the shared node pool */
@@ -159,6 +380,7 @@ export class PluginNodeStore implements DataSourceAdapter {
 			imported++;
 		}
 		if (imported > 0) {
+			this.dirty = true;
 			await this.flushSave();
 			this.broadcastSnapshot();
 		}
@@ -166,6 +388,7 @@ export class PluginNodeStore implements DataSourceAdapter {
 	}
 
 	private scheduleSave(): void {
+		this.dirty = true;
 		if (this.saveTimer) clearTimeout(this.saveTimer);
 		this.saveTimer = setTimeout(() => {
 			void this.flushSave();
@@ -177,18 +400,144 @@ export class PluginNodeStore implements DataSourceAdapter {
 			clearTimeout(this.saveTimer);
 			this.saveTimer = null;
 		}
-		if (!(await this.storage.exists(this.dirPath))) {
-			await this.storage.mkdir(this.dirPath);
-		}
-		const payload: NodeStoreFile = {
-			schemaVersion: 1,
-			nodes: this.order
-				.map((id) => this.nodes.get(id))
-				.filter((n): n is GridlineNode => Boolean(n)),
-			updatedAt: Date.now(),
-		};
-		await this.storage.write(this.filePath, JSON.stringify(payload, null, 2));
+		// Empty-overwrite guard: never write if load() has not finished or nothing changed
+		if (!this.loaded || !this.dirty) return;
+
+		const serialized = JSON.stringify(this.buildFilePayload(), null, 2);
+		this.dirty = false;
+
+		this.writeChain = this.writeChain
+			.catch(() => undefined)
+			.then(async () => {
+				if (!(await this.storage.exists(this.dirPath))) {
+					await this.storage.mkdir(this.dirPath);
+				}
+
+				// 1. Copy previous valid primary file to nodes.backup.json before overwriting
+				if (await this.storage.exists(this.filePath)) {
+					try {
+						const prevRaw = await this.storage.read(this.filePath);
+						if (parseNodeStorePayload(prevRaw)) {
+							await this.storage.write(this.backupPath, prevRaw);
+						}
+					} catch {
+						// Ignore read error on corrupted primary
+					}
+				}
+
+				// 2. Write & verify temp file first, then commit primary nodes.json
+				await this.storage.write(this.tmpPath, serialized);
+				if (!parseNodeStorePayload(serialized)) {
+					throw new Error('Refused to write invalid node store JSON');
+				}
+				await this.storage.write(this.filePath, serialized);
+				if (this.storage.remove && (await this.storage.exists(this.tmpPath))) {
+					await this.storage.remove(this.tmpPath).catch(() => undefined);
+				}
+			});
+
+		await this.writeChain;
 	}
+
+	// =========================================================================
+	// Full-CRUD Shared Undo / Redo Engine
+	// =========================================================================
+
+	getUndoState(): UndoStateSnapshot {
+		return {
+			canUndo: this.undoStack.length > 0,
+			canRedo: this.redoStack.length > 0,
+			undoLabel: this.undoStack[this.undoStack.length - 1]?.label,
+			redoLabel: this.redoStack[this.redoStack.length - 1]?.label,
+		};
+	}
+
+	subscribeUndoState(listener: (state: UndoStateSnapshot) => void): Unsubscribe {
+		this.undoListeners.add(listener);
+		listener(this.getUndoState());
+		return () => {
+			this.undoListeners.delete(listener);
+		};
+	}
+
+	private emitUndoState(): void {
+		const snap = this.getUndoState();
+		for (const cb of this.undoListeners) cb(snap);
+	}
+
+	private pushHistory(op: Omit<NodeHistoryOp, 'id' | 'timestamp'>): void {
+		const now = Date.now();
+		const last = this.undoStack[this.undoStack.length - 1];
+		// Coalesce rapid repeated edits to the same single node (e.g. typing in body)
+		if (
+			last &&
+			last.label === op.label &&
+			now - last.timestamp < 800 &&
+			last.before.length === 1 &&
+			op.before.length === 1 &&
+			last.before[0].nodeId === op.before[0].nodeId &&
+			last.before[0].node !== null &&
+			op.after[0].node !== null
+		) {
+			last.after = op.after;
+			last.timestamp = now;
+		} else {
+			this.undoStack.push({
+				...op,
+				id: `h-${now}-${++historySeq}`,
+				timestamp: now,
+			});
+			if (this.undoStack.length > MAX_HISTORY) {
+				this.undoStack.shift();
+			}
+		}
+		this.redoStack = [];
+		this.emitUndoState();
+	}
+
+	private applySnapshotEntries(
+		entries: Array<{ node: GridlineNode | null; index: number; nodeId: string }>,
+	): void {
+		for (const entry of entries) {
+			if (entry.node === null) {
+				this.nodes.delete(entry.nodeId);
+				this.order = this.order.filter((id) => id !== entry.nodeId);
+				this.broadcastDelete(entry.nodeId);
+			} else {
+				const restored = cloneNode(entry.node);
+				const existed = this.nodes.has(restored.id);
+				this.nodes.set(restored.id, restored);
+				if (!existed) {
+					const insertAt = Math.max(0, Math.min(this.order.length, entry.index));
+					this.order.splice(insertAt, 0, restored.id);
+				}
+				this.broadcastUpsert(nodeToRecord(restored));
+			}
+		}
+		this.scheduleSave();
+	}
+
+	async undo(): Promise<string | null> {
+		const op = this.undoStack.pop();
+		if (!op) return null;
+		this.redoStack.push(op);
+		this.applySnapshotEntries(op.before);
+		this.emitUndoState();
+		return op.label;
+	}
+
+	async redo(): Promise<string | null> {
+		const op = this.redoStack.pop();
+		if (!op) return null;
+		this.undoStack.push(op);
+		this.applySnapshotEntries(op.after);
+		this.emitUndoState();
+		return op.label;
+	}
+
+	// =========================================================================
+	// DataSourceAdapter Implementation
+	// =========================================================================
 
 	private broadcastSnapshot(): void {
 		for (const sub of this.subscribers) {
@@ -233,9 +582,12 @@ export class PluginNodeStore implements DataSourceAdapter {
 		};
 	}
 
-	async patchRecord(id: string, patch: PropertyPatch): Promise<void> {
+	async patchRecord(id: string, patch: PropertyPatch, label = 'Update property'): Promise<void> {
 		const node = this.nodes.get(id);
 		if (!node) return;
+		const idx = this.order.indexOf(id);
+		const before = cloneNode(node);
+
 		const nextProps: Record<string, PropertyValue> = { ...node.properties };
 		for (const [k, v] of Object.entries(patch)) {
 			if (v === undefined) delete nextProps[k];
@@ -247,13 +599,46 @@ export class PluginNodeStore implements DataSourceAdapter {
 			updatedAt: Date.now(),
 		};
 		this.nodes.set(id, updated);
+		this.pushHistory({
+			label,
+			before: [{ nodeId: id, index: idx, node: before }],
+			after: [{ nodeId: id, index: idx, node: cloneNode(updated) }],
+		});
 		this.scheduleSave();
 		this.broadcastUpsert(nodeToRecord(updated));
 	}
 
-	async batchPatch(patches: Array<{ id: string; patch: PropertyPatch }>): Promise<void> {
+	async batchPatch(
+		patches: Array<{ id: string; patch: PropertyPatch }>,
+		label = 'Batch update',
+	): Promise<void> {
+		const beforeList: NodeHistoryOp['before'] = [];
+		const afterList: NodeHistoryOp['after'] = [];
+
 		for (const { id, patch } of patches) {
-			await this.patchRecord(id, patch);
+			const node = this.nodes.get(id);
+			if (!node) continue;
+			const idx = this.order.indexOf(id);
+			beforeList.push({ nodeId: id, index: idx, node: cloneNode(node) });
+
+			const nextProps: Record<string, PropertyValue> = { ...node.properties };
+			for (const [k, v] of Object.entries(patch)) {
+				if (v === undefined) delete nextProps[k];
+				else nextProps[k] = Array.isArray(v) ? [...v] : v;
+			}
+			const updated: GridlineNode = {
+				...node,
+				properties: nextProps,
+				updatedAt: Date.now(),
+			};
+			this.nodes.set(id, updated);
+			afterList.push({ nodeId: id, index: idx, node: cloneNode(updated) });
+			this.broadcastUpsert(nodeToRecord(updated));
+		}
+
+		if (beforeList.length > 0) {
+			this.pushHistory({ label, before: beforeList, after: afterList });
+			this.scheduleSave();
 		}
 	}
 
@@ -276,8 +661,14 @@ export class PluginNodeStore implements DataSourceAdapter {
 			createdAt: now,
 			updatedAt: now,
 		};
+		const insertIndex = this.order.length;
 		this.nodes.set(id, node);
 		this.order.push(id);
+		this.pushHistory({
+			label: `Create "${node.title}"`,
+			before: [{ nodeId: id, index: insertIndex, node: null }],
+			after: [{ nodeId: id, index: insertIndex, node: cloneNode(node) }],
+		});
 		this.scheduleSave();
 		const rec = nodeToRecord(node);
 		this.broadcastUpsert(rec);
@@ -288,23 +679,55 @@ export class PluginNodeStore implements DataSourceAdapter {
 		const node = this.nodes.get(id);
 		const clean = newTitle.trim();
 		if (!node || !clean || clean === node.title) return id;
+		const idx = this.order.indexOf(id);
+		const before = cloneNode(node);
 		const updated: GridlineNode = {
 			...node,
 			title: clean,
 			updatedAt: Date.now(),
 		};
 		this.nodes.set(id, updated);
+		this.pushHistory({
+			label: `Rename to "${clean}"`,
+			before: [{ nodeId: id, index: idx, node: before }],
+			after: [{ nodeId: id, index: idx, node: cloneNode(updated) }],
+		});
 		this.scheduleSave();
 		this.broadcastUpsert(nodeToRecord(updated));
 		return id;
 	}
 
 	async deleteRecord(id: string): Promise<void> {
-		if (!this.nodes.has(id)) return;
-		this.nodes.delete(id);
-		this.order = this.order.filter((itemId) => itemId !== id);
+		await this.deleteRecordsBatch([id]);
+	}
+
+	async deleteRecordsBatch(ids: string[]): Promise<void> {
+		const beforeList: NodeHistoryOp['before'] = [];
+		const afterList: NodeHistoryOp['after'] = [];
+
+		for (const id of ids) {
+			const node = this.nodes.get(id);
+			if (!node) continue;
+			const idx = this.order.indexOf(id);
+			beforeList.push({ nodeId: id, index: idx, node: cloneNode(node) });
+			afterList.push({ nodeId: id, index: idx, node: null });
+		}
+
+		if (beforeList.length === 0) return;
+
+		for (const item of beforeList) {
+			this.nodes.delete(item.nodeId);
+			this.order = this.order.filter((id) => id !== item.nodeId);
+			this.broadcastDelete(item.nodeId);
+		}
+
+		const label =
+			beforeList.length === 1
+				? `Delete "${beforeList[0].node?.title ?? 'item'}"`
+				: `Delete ${beforeList.length} items`;
+
+		this.pushHistory({ label, before: beforeList, after: afterList });
 		this.scheduleSave();
-		this.broadcastDelete(id);
 	}
 
 	async readNoteBody(id: string): Promise<string> {
@@ -313,13 +736,20 @@ export class PluginNodeStore implements DataSourceAdapter {
 
 	async writeNoteBody(id: string, body: string): Promise<void> {
 		const node = this.nodes.get(id);
-		if (!node) return;
+		if (!node || node.body === body) return;
+		const idx = this.order.indexOf(id);
+		const before = cloneNode(node);
 		const updated: GridlineNode = {
 			...node,
 			body,
 			updatedAt: Date.now(),
 		};
 		this.nodes.set(id, updated);
+		this.pushHistory({
+			label: 'Edit notes',
+			before: [{ nodeId: id, index: idx, node: before }],
+			after: [{ nodeId: id, index: idx, node: cloneNode(updated) }],
+		});
 		this.scheduleSave();
 		this.broadcastUpsert(nodeToRecord(updated));
 	}
@@ -330,5 +760,6 @@ export class PluginNodeStore implements DataSourceAdapter {
 			this.saveTimer = null;
 		}
 		this.subscribers.clear();
+		this.undoListeners.clear();
 	}
 }

@@ -1,7 +1,7 @@
 {
 	"id": "gridline",
 	"name": "Gridline",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"minAppVersion": "1.6.0",
 	"description": "Inline interactive productivity widgets (Table, 2x2 Matrix, Side Peek) for native Obsidian Markdown notes.",
 	"author": "MiuDog",

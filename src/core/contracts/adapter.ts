@@ -15,21 +15,35 @@ export interface CreateRecordInput {
 	body?: string;
 }
 
+export interface UndoStateSnapshot {
+	canUndo: boolean;
+	canRedo: boolean;
+	undoLabel?: string;
+	redoLabel?: string;
+}
+
 export interface DataSourceAdapter {
 	/** Synchronous snapshot of all records matching scope */
 	getSnapshot(scope: DataSourceScope): RecordItem[];
 	/** Subscribe to live record mutations for the given scope */
 	subscribe(scope: DataSourceScope, listener: (event: RecordEvent) => void): Unsubscribe;
 	/** Atomically patch one record's frontmatter properties */
-	patchRecord(id: string, patch: PropertyPatch): Promise<void>;
+	patchRecord(id: string, patch: PropertyPatch, label?: string): Promise<void>;
 	/** Atomically patch multiple records */
-	batchPatch(patches: Array<{ id: string; patch: PropertyPatch }>): Promise<void>;
-	/** Create a new Markdown note with frontmatter */
+	batchPatch(patches: Array<{ id: string; patch: PropertyPatch }>, label?: string): Promise<void>;
+	/** Create a new record */
 	createRecord(input: CreateRecordInput): Promise<RecordItem>;
-	/** Rename note (returns new record id / path) */
+	/** Rename record (returns new record id / path) */
 	renameRecord(id: string, newTitle: string): Promise<string>;
-	/** Delete note (trash=true moves to system/Obsidian trash) */
+	/** Delete record (trash=true moves to system/Obsidian trash) */
 	deleteRecord(id: string, trash?: boolean): Promise<void>;
+	/** Optional batch delete as single undoable transaction */
+	deleteRecordsBatch?(ids: string[], trash?: boolean): Promise<void>;
+	/** Optional shared full-CRUD undo/redo support (provided by PluginNodeStore) */
+	undo?(): Promise<string | null>;
+	redo?(): Promise<string | null>;
+	getUndoState?(): UndoStateSnapshot;
+	subscribeUndoState?(listener: (state: UndoStateSnapshot) => void): Unsubscribe;
 	/** Optional body content reader for Side Peek preview */
 	readNoteBody(id: string): Promise<string>;
 	/** Optional body content writer for standalone/mock editing */

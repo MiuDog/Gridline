@@ -1,10 +1,14 @@
-import { Plugin, type Editor } from 'obsidian';
-import { createWidgetReferenceSnippet } from '@core/index';
+import { Notice, Plugin, type Editor, type WorkspaceLeaf } from 'obsidian';
+import { createWidgetReferenceSnippet, type PropertySchema } from '@core/index';
 import { ObsidianNotePreviewBridge } from '@adapters/ObsidianNotePreviewBridge';
 import { ObsidianExternalCalendarService } from '@adapters/ExternalCalendarService';
 import { PluginNodeStore } from '@adapters/PluginNodeStore';
 import { PluginWidgetStore } from './PluginWidgetStore';
 import { GridlineEmbedChild } from './EmbedChild';
+import {
+	GRIDLINE_INSPECTOR_VIEW_TYPE,
+	GridlineNodeInspectorView,
+} from './NodeInspectorView';
 import {
 	DEFAULT_GRIDLINE_SETTINGS,
 	GridlineSettingsTab,
@@ -23,12 +27,26 @@ export default class GridlinePlugin extends Plugin {
 		await this.loadSettings();
 
 		const pluginDir = this.manifest.dir || `${this.app.vault.configDir}/plugins/gridline`;
-		this.nodeStore = new PluginNodeStore(this.app.vault.adapter, pluginDir);
+		this.nodeStore = new PluginNodeStore(
+			this.app.vault.adapter,
+			pluginDir,
+			this.manifest.version,
+		);
 		await this.nodeStore.load();
+
+		if (this.nodeStore.wasRecoveredFromBackup) {
+			new Notice('Gridline: Recovered your data nodes automatically from backup snapshot.');
+		}
 
 		this.previewBridge = new ObsidianNotePreviewBridge(this.app);
 		this.calendarService = new ObsidianExternalCalendarService();
 		this.widgetStore = new PluginWidgetStore(this.app, pluginDir);
+
+		// Register native Right Sidebar Node Inspector
+		this.registerView(
+			GRIDLINE_INSPECTOR_VIEW_TYPE,
+			(leaf: WorkspaceLeaf) => new GridlineNodeInspectorView(leaf, this),
+		);
 
 		this.registerMarkdownCodeBlockProcessor('gridline', (source, el, ctx) => {
 			ctx.addChild(new GridlineEmbedChild(el, source, ctx, this));
@@ -66,12 +84,58 @@ export default class GridlinePlugin extends Plugin {
 			},
 		});
 
+		this.addCommand({
+			id: 'open-node-inspector',
+			name: 'Open Node Inspector in right sidebar',
+			callback: () => {
+				void this.inspectNode(null);
+			},
+		});
+
+		this.addCommand({
+			id: 'undo-data-change',
+			name: 'Undo last data change',
+			callback: async () => {
+				const label = await this.nodeStore.undo();
+				if (label) new Notice(`Gridline Undo: ${label}`);
+			},
+		});
+
+		this.addCommand({
+			id: 'redo-data-change',
+			name: 'Redo last data change',
+			callback: async () => {
+				const label = await this.nodeStore.redo();
+				if (label) new Notice(`Gridline Redo: ${label}`);
+			},
+		});
+
 		this.addSettingTab(new GridlineSettingsTab(this.app, this));
 	}
 
 	onunload(): void {
 		void this.nodeStore?.flushSave();
 		this.nodeStore?.dispose();
+	}
+
+	/** Opens or updates the Gridline Node Inspector inside Obsidian's native Right Sidebar */
+	async inspectNode(nodeId: string | null, schemas?: PropertySchema[]): Promise<void> {
+		const { workspace } = this.app;
+		let leaf = workspace.getLeavesOfType(GRIDLINE_INSPECTOR_VIEW_TYPE)[0];
+		if (!leaf) {
+			const rightLeaf = workspace.getRightLeaf(false);
+			if (!rightLeaf) return;
+			leaf = rightLeaf;
+			await leaf.setViewState({
+				type: GRIDLINE_INSPECTOR_VIEW_TYPE,
+				active: true,
+			});
+		}
+		workspace.revealLeaf(leaf);
+		const view = leaf.view;
+		if (view instanceof GridlineNodeInspectorView) {
+			view.setInspectedNode(nodeId, schemas);
+		}
 	}
 
 	private async createAndInsertWidget(

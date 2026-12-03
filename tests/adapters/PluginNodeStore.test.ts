@@ -20,14 +20,22 @@ function createMemoryStorage(): { storage: PluginStorageLike; files: Map<string,
 			mkdir: async (p) => {
 				dirs.add(p);
 			},
+			list: async (dir) => {
+				const prefix = dir.endsWith('/') ? dir : `${dir}/`;
+				const matchedFiles = Array.from(files.keys()).filter((k) => k.startsWith(prefix));
+				return { files: matchedFiles, folders: [] };
+			},
+			remove: async (p) => {
+				files.delete(p);
+			},
 		},
 	};
 }
 
-describe('PluginNodeStore (Shared Cross-Widget Node Pool)', () => {
+describe('PluginNodeStore (Shared Cross-Widget Node Pool, Full Undo & Data Protection)', () => {
 	it('shares created and updated task nodes live across multiple independent widgets', async () => {
 		const { storage, files } = createMemoryStorage();
-		const store = new PluginNodeStore(storage, '.obsidian/plugins/gridline');
+		const store = new PluginNodeStore(storage, '.obsidian/plugins/gridline', '0.5.0');
 		await store.load();
 
 		const calendarEvents: RecordEvent[] = [];
@@ -38,28 +46,24 @@ describe('PluginNodeStore (Shared Cross-Widget Node Pool)', () => {
 		store.subscribe({ folders: [] }, (ev) => matrixEvents.push(ev));
 		store.subscribe({ folders: [] }, (ev) => tableEvents.push(ev));
 
-		// Create a task in Calendar
 		const created = await store.createRecord({
-			title: 'Ship [[Gridline 0.4.0]]',
+			title: 'Ship [[Gridline 0.5.0]]',
 			properties: { due: '2026-12-05', status: 'todo' },
 		});
 
-		// Instantly visible in Calendar, Matrix, and Table
 		expect(calendarEvents).toHaveLength(1);
 		expect(matrixEvents).toHaveLength(1);
 		expect(tableEvents).toHaveLength(1);
-		expect(created.computed.outlinks).toEqual(['Gridline 0.4.0']);
+		expect(created.computed.outlinks).toEqual(['Gridline 0.5.0']);
 
-		// Drag on Matrix updates coordinates -> live-synced to Table & Calendar
 		await store.patchRecord(created.id, { x: 75, y: 80, urgent: true, important: true });
 		await store.flushSave();
 
-		// Reload from disk to verify persistence in plugin folder
-		const reloaded = new PluginNodeStore(storage, '.obsidian/plugins/gridline');
+		const reloaded = new PluginNodeStore(storage, '.obsidian/plugins/gridline', '0.5.0');
 		await reloaded.load();
 		const snap = reloaded.getSnapshot({ folders: [] });
 		expect(snap).toHaveLength(1);
-		expect(snap[0].name).toBe('Ship [[Gridline 0.4.0]]');
+		expect(snap[0].name).toBe('Ship [[Gridline 0.5.0]]');
 		expect(snap[0].properties).toMatchObject({
 			due: '2026-12-05',
 			x: 75,
@@ -73,21 +77,94 @@ describe('PluginNodeStore (Shared Cross-Widget Node Pool)', () => {
 		reloaded.dispose();
 	});
 
-	it('migrates legacy per-widget inline items cleanly into shared nodes.json', async () => {
+	it('supports full-CRUD Ctrl+Z Undo & Redo across Create, Rename, Patch, Body Edit, and Delete', async () => {
 		const { storage } = createMemoryStorage();
-		const store = new PluginNodeStore(storage, '.obsidian/plugins/gridline');
+		const store = new PluginNodeStore(storage, '.obsidian/plugins/gridline', '0.5.0');
 		await store.load();
 
-		const count = await store.importLegacyItems([
-			{ title: 'Legacy Task A', status: 'doing', due: '2026-12-04' },
-			{ title: 'Legacy Task B', status: 'todo' },
-		]);
-		expect(count).toBe(2);
-		expect(store.getSnapshot({ folders: [] }).map((r) => r.name)).toEqual([
-			'Legacy Task A',
-			'Legacy Task B',
-		]);
+		const n1 = await store.createRecord({ title: 'Original Task', properties: { status: 'todo' } });
+		await store.renameRecord(n1.id, 'Renamed Task');
+		await store.patchRecord(n1.id, { status: 'doing', x: 50, y: 60 }, 'Move to Do Now');
+		await store.writeNoteBody(n1.id, '- [ ] Important note');
+		await store.deleteRecordsBatch([n1.id]);
+
+		expect(store.getSnapshot({ folders: [] })).toHaveLength(0);
+
+		// 1. Undo Delete -> restores exact node, properties, and body!
+		await store.undo();
+		const afterUndoDelete = store.getSnapshot({ folders: [] });
+		expect(afterUndoDelete).toHaveLength(1);
+		expect(afterUndoDelete[0].name).toBe('Renamed Task');
+		expect(afterUndoDelete[0].properties).toMatchObject({ status: 'doing', x: 50, y: 60 });
+		expect(await store.readNoteBody(n1.id)).toBe('- [ ] Important note');
+
+		// 2. Undo Body Edit
+		await store.undo();
+		expect(await store.readNoteBody(n1.id)).toBe('');
+
+		// 3. Undo Patch
+		await store.undo();
+		expect(store.getSnapshot({ folders: [] })[0].properties.status).toBe('todo');
+
+		// 4. Undo Rename
+		await store.undo();
+		expect(store.getSnapshot({ folders: [] })[0].name).toBe('Original Task');
+
+		// 5. Undo Create
+		await store.undo();
+		expect(store.getSnapshot({ folders: [] })).toHaveLength(0);
+
+		// Redo Create + Rename
+		await store.redo();
+		await store.redo();
+		expect(store.getSnapshot({ folders: [] })[0].name).toBe('Renamed Task');
 
 		store.dispose();
+	});
+
+	it('self-heals from nodes.backup.json if nodes.json is truncated or corrupted', async () => {
+		const { storage, files } = createMemoryStorage();
+		const store = new PluginNodeStore(storage, '.obsidian/plugins/gridline', '0.5.0');
+		await store.load();
+
+		await store.createRecord({ title: 'Critical Task 1' });
+		await store.flushSave();
+		await store.createRecord({ title: 'Critical Task 2' });
+		await store.flushSave();
+
+		// Simulate power loss corrupting primary nodes.json
+		files.set('.obsidian/plugins/gridline/nodes.json', '{"schemaVersion":1,"nodes":[CORRUPT');
+
+		const recovered = new PluginNodeStore(storage, '.obsidian/plugins/gridline', '0.5.0');
+		await recovered.load();
+		expect(recovered.wasRecoveredFromBackup).toBe(true);
+		expect(recovered.getSnapshot({ folders: [] }).length).toBeGreaterThanOrEqual(1);
+
+		store.dispose();
+		recovered.dispose();
+	});
+
+	it('creates an automatic pre-upgrade backup snapshot when pluginVersion changes and guards against empty pre-load overwrite', async () => {
+		const { storage, files } = createMemoryStorage();
+		const oldStore = new PluginNodeStore(storage, '.obsidian/plugins/gridline', '0.4.0');
+		await oldStore.load();
+		await oldStore.createRecord({ title: 'Survives Upgrade' });
+		await oldStore.flushSave();
+
+		// Guard: calling flushSave before load() must NOT wipe nodes.json
+		const uninitialized = new PluginNodeStore(storage, '.obsidian/plugins/gridline', '0.5.0');
+		await uninitialized.flushSave();
+		expect(files.get('.obsidian/plugins/gridline/nodes.json')).toContain('Survives Upgrade');
+
+		// Now load with new version 0.5.0 -> creates pre-0.5.0 backup snapshot automatically
+		await uninitialized.load();
+		const backupKeys = Array.from(files.keys()).filter((k) =>
+			k.includes('/backups/nodes-') && k.includes('pre-0.5.0.json'),
+		);
+		expect(backupKeys).toHaveLength(1);
+		expect(uninitialized.getSnapshot({ folders: [] })[0].name).toBe('Survives Upgrade');
+
+		oldStore.dispose();
+		uninitialized.dispose();
 	});
 });
