@@ -184,7 +184,7 @@ export type AggregationType =
 	| 'max'
 	| 'percent_checked';
 
-export type ViewType = 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board';
+export type ViewType = 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board' | 'hobbylist';
 
 export interface BaseViewConfig {
 	id: string;
@@ -262,6 +262,8 @@ export interface MatrixViewConfig extends BaseViewConfig {
 
 export interface ExternalCalendarSource {
 	id: string;
+	/** Account group label, e.g. "Personal Google", "Work Outlook", "iCloud" */
+	accountLabel?: string;
 	name: string;
 	url: string;
 	color: SemanticColor;
@@ -291,6 +293,9 @@ export interface CalendarViewConfig extends BaseViewConfig {
 	datePropertyId: string;
 	endDatePropertyId?: string;
 	weekStartsOn: 0 | 1;
+	/** Per-widget selection of global external calendar IDs from Gridline Settings */
+	selectedExternalCalendarIds?: string[];
+	/** Legacy per-widget external calendars */
 	externalCalendars?: ExternalCalendarSource[];
 }
 
@@ -313,13 +318,18 @@ export interface BoardViewConfig extends BaseViewConfig {
 	cardProperties: string[];
 }
 
+export interface HobbyListViewConfig extends BaseViewConfig {
+	type: 'hobbylist';
+}
+
 export type ViewConfig =
 	| TableViewConfig
 	| MatrixViewConfig
 	| CalendarViewConfig
 	| TodayViewConfig
 	| TimelineViewConfig
-	| BoardViewConfig;
+	| BoardViewConfig
+	| HobbyListViewConfig;
 
 export interface InlineItemData {
 	id?: string;

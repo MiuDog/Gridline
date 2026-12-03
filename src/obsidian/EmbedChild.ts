@@ -31,6 +31,7 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 	private root: Root | null = null;
 	private store: WorkspaceStoreApi | null = null;
 	private themeObserver: MutationObserver | null = null;
+	private unsubscribeSettings: (() => void) | null = null;
 	private saveTimer: ReturnType<typeof setTimeout> | null = null;
 	private disposed = false;
 
@@ -148,17 +149,22 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 			syncPortalTheme();
 
 			this.root = createRoot(hostEl);
-			this.root.render(
-				React.createElement(GridlineShell, {
-					store,
-					adapter: this.plugin.nodeStore,
-					previewBridge: this.plugin.previewBridge,
-					calendarFetcher: this.plugin.calendarService,
-					toolbarMode: effectiveOptions.toolbar,
-					autoHeight: !effectiveOptions.height,
-					maxHeight: effectiveOptions.maxHeight,
-				}),
-			);
+			const renderShell = () => {
+				this.root?.render(
+					React.createElement(GridlineShell, {
+						store,
+						adapter: this.plugin.nodeStore,
+						previewBridge: this.plugin.previewBridge,
+						calendarFetcher: this.plugin.calendarService,
+						globalExternalCalendars: this.plugin.settings.externalCalendars,
+						toolbarMode: effectiveOptions.toolbar,
+						autoHeight: !effectiveOptions.height,
+						maxHeight: effectiveOptions.maxHeight,
+					}),
+				);
+			};
+			renderShell();
+			this.unsubscribeSettings = this.plugin.subscribeSettings(renderShell);
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : 'Invalid Gridline block syntax';
 			this.containerEl.createDiv({
@@ -171,6 +177,8 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 	onunload(): void {
 		this.disposed = true;
 		if (this.saveTimer) clearTimeout(this.saveTimer);
+		this.unsubscribeSettings?.();
+		this.unsubscribeSettings = null;
 		this.themeObserver?.disconnect();
 		this.themeObserver = null;
 		this.store?.getState().dispose();

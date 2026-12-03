@@ -9,6 +9,8 @@ import {
 	type BoardViewConfig,
 	type CalendarViewConfig,
 	type DataSourceAdapter,
+	type ExternalCalendarSource,
+	type HobbyListViewConfig,
 	type MatrixViewConfig,
 	type NotePreviewBridge,
 	type SelectOption,
@@ -26,6 +28,7 @@ import { CalendarView } from '@ui/views/calendar/CalendarView';
 import { TodayTodoView } from '@ui/views/today/TodayTodoView';
 import { TimelineView } from '@ui/views/timeline/TimelineView';
 import { BoardView } from '@ui/views/board/BoardView';
+import { HobbyListView } from '@ui/views/hobby/HobbyListView';
 import { SidePeekDrawer } from '@ui/sidepeek/SidePeekDrawer';
 import { getGridlinePortalContainer } from '@ui/components/portal';
 
@@ -34,6 +37,7 @@ export interface GridlineShellProps {
 	adapter: DataSourceAdapter;
 	previewBridge?: NotePreviewBridge;
 	calendarFetcher?: ExternalCalendarFetcher;
+	globalExternalCalendars?: ExternalCalendarSource[];
 	toolbarMode?: ToolbarMode;
 	autoHeight?: boolean;
 	maxHeight?: number;
@@ -45,6 +49,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 	adapter,
 	previewBridge,
 	calendarFetcher,
+	globalExternalCalendars = [],
 	toolbarMode = 'minimal',
 	autoHeight = true,
 	maxHeight,
@@ -312,6 +317,18 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					}
 					onUpdateSchema={state.updateSchema}
 				/>
+			) : activeView.type === 'hobbylist' ? (
+				<HobbyListView
+					records={queryResult.records}
+					view={activeView as HobbyListViewConfig}
+					previewBridge={previewBridge}
+					onOpenSidePeek={state.openSidePeek}
+					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
+					onDeleteRecords={(ids) => void state.deleteRecords(ids)}
+					onCreateRecord={(props, title) =>
+						void state.createNewRecord({ properties: props, title, openPeek: false })
+					}
+				/>
 			) : activeView.type === 'calendar' ? (
 				<CalendarView
 					records={queryResult.records}
@@ -320,6 +337,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					view={activeView as CalendarViewConfig}
 					previewBridge={previewBridge}
 					calendarFetcher={calendarFetcher}
+					globalExternalCalendars={globalExternalCalendars}
 					onOpenSidePeek={state.openSidePeek}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
 					onDeleteRecords={(ids) => void state.deleteRecords(ids)}

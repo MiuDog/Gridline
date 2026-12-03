@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { CalendarClock, Check, Plus } from 'lucide-react';
+import { CalendarClock, Check, Flag, Plus, Repeat } from 'lucide-react';
 import {
 	pickDeterministicColor,
 	type NotePreviewBridge,
@@ -11,6 +11,7 @@ import {
 import { RichWikilinkText } from '@ui/components/RichWikilinkText';
 import { SemanticBadge } from '@ui/editors/InlinePropertyEditors';
 import { NodeCreateOrReferencePopover } from '@ui/components/NodeCreateOrReferencePopover';
+import { getCompletedDates } from '@ui/views/hobby/HobbyListView';
 
 export interface TodayTodoViewProps {
 	records: RecordItem[];
@@ -32,12 +33,43 @@ export interface TodayTodoViewProps {
 	onUpdateView(updater: (view: TodayViewConfig) => TodayViewConfig): void;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function getTodayIso(): string {
 	const d = new Date();
 	const y = d.getFullYear();
 	const m = String(d.getMonth() + 1).padStart(2, '0');
 	const day = String(d.getDate()).padStart(2, '0');
 	return `${y}-${m}-${day}`;
+}
+
+function daysUntil(todayIso: string, targetIso: string): number {
+	const a = new Date(`${todayIso}T00:00:00`).getTime();
+	const b = new Date(`${targetIso}T00:00:00`).getTime();
+	return Math.round((b - a) / DAY_MS);
+}
+
+function isHobbyActiveToday(rec: RecordItem, todayDate: Date): boolean {
+	const recurrence = typeof rec.properties.recurrence === 'string' ? rec.properties.recurrence : 'daily';
+	const dow = todayDate.getDay(); // 0=Sun..6=Sat
+	if (recurrence === 'weekdays') return dow >= 1 && dow <= 5;
+	if (recurrence === 'weekly') {
+		const due = typeof rec.properties.due === 'string' ? rec.properties.due.slice(0, 10) : '';
+		if (due) {
+			const dueDow = new Date(`${due}T00:00:00`).getDay();
+			return dow === dueDow;
+		}
+		return dow === 1;
+	}
+	if (recurrence === 'monthly') {
+		const due = typeof rec.properties.due === 'string' ? rec.properties.due.slice(0, 10) : '';
+		if (due) {
+			const dueDay = Number(due.slice(8, 10));
+			return todayDate.getDate() === dueDay;
+		}
+		return todayDate.getDate() === 1;
+	}
+	return true;
 }
 
 export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
@@ -54,20 +86,43 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 	onUpdateView,
 }) => {
 	const containerRef = useRef<HTMLDivElement>(null);
+	const todayDate = useMemo(() => new Date(), []);
 	const todayIso = useMemo(() => getTodayIso(), []);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 
 	const prioritySchema = useMemo(() => schemas.find((s) => s.id === 'priority'), [schemas]);
 
-	const { todayItems, overdueItems } = useMemo(() => {
+	const { todayItems, overdueItems, upcomingDeadlines } = useMemo(() => {
 		const todayList: RecordItem[] = [];
 		const overdueList: RecordItem[] = [];
+		const deadlineList: RecordItem[] = [];
 
 		for (const rec of records) {
+			const mode = typeof rec.properties.taskMode === 'string' ? rec.properties.taskMode : 'todo';
 			const due = typeof rec.properties.due === 'string' ? rec.properties.due.slice(0, 10) : '';
 			const start = typeof rec.properties.start === 'string' ? rec.properties.start.slice(0, 10) : '';
+
+			if (mode === 'hobby') {
+				if (isHobbyActiveToday(rec, todayDate)) {
+					todayList.push(rec);
+				}
+				continue;
+			}
+
 			const isDone = rec.properties.status === 'done';
 
+			if (mode === 'deadline') {
+				if (due === todayIso) {
+					todayList.push(rec);
+				} else if (due && due > todayIso && !isDone) {
+					deadlineList.push(rec);
+				} else if (view.includeOverdue && due && due < todayIso && !isDone) {
+					overdueList.push(rec);
+				}
+				continue;
+			}
+
+			// Default: todo mode
 			const spansToday =
 				due === todayIso ||
 				start === todayIso ||
@@ -80,18 +135,56 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 			}
 		}
 
-		// Undone first, done last
-		todayList.sort((a, b) => Number(a.properties.status === 'done') - Number(b.properties.status === 'done'));
-		return { todayItems: todayList, overdueItems: overdueList };
-	}, [records, todayIso, view.includeOverdue]);
+		const isRecDone = (r: RecordItem) =>
+			r.properties.taskMode === 'hobby'
+				? getCompletedDates(r).includes(todayIso)
+				: r.properties.status === 'done';
 
-	const allVisible = useMemo(() => [...overdueItems, ...todayItems], [overdueItems, todayItems]);
-	const doneCount = todayItems.filter((r) => r.properties.status === 'done').length;
+		todayList.sort((a, b) => Number(isRecDone(a)) - Number(isRecDone(b)));
+		deadlineList.sort((a, b) =>
+			String(a.properties.due ?? '').localeCompare(String(b.properties.due ?? '')),
+		);
+
+		return {
+			todayItems: todayList,
+			overdueItems: overdueList,
+			upcomingDeadlines: deadlineList,
+		};
+	}, [records, todayDate, todayIso, view.includeOverdue]);
+
+	const allVisible = useMemo(
+		() => [...overdueItems, ...todayItems, ...upcomingDeadlines],
+		[overdueItems, todayItems, upcomingDeadlines],
+	);
+
+	const isRecordDoneToday = (rec: RecordItem): boolean => {
+		if (rec.properties.taskMode === 'hobby') {
+			return getCompletedDates(rec).includes(todayIso);
+		}
+		return rec.properties.status === 'done';
+	};
+
+	const doneCount = todayItems.filter(isRecordDoneToday).length;
 	const pct = todayItems.length === 0 ? 0 : Math.round((doneCount / todayItems.length) * 100);
 
 	const toggleDone = (rec: RecordItem) => {
+		if (rec.properties.taskMode === 'hobby') {
+			const dates = getCompletedDates(rec);
+			const exists = dates.includes(todayIso);
+			const next = exists ? dates.filter((d) => d !== todayIso) : [...dates, todayIso];
+			onPatchRecord(
+				rec.id,
+				{ completedDates: next },
+				exists ? `Uncheck hobby "${rec.name}"` : `Checked in hobby "${rec.name}"`,
+			);
+			return;
+		}
 		const next = rec.properties.status === 'done' ? 'todo' : 'done';
-		onPatchRecord(rec.id, { status: next }, next === 'done' ? `Completed "${rec.name}"` : `Reopened "${rec.name}"`);
+		onPatchRecord(
+			rec.id,
+			{ status: next },
+			next === 'done' ? `Completed "${rec.name}"` : `Reopened "${rec.name}"`,
+		);
 	};
 
 	const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -114,12 +207,14 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 		}
 	};
 
-	const renderRow = (rec: RecordItem, isOverdue = false) => {
-		const isDone = rec.properties.status === 'done';
+	const renderRow = (rec: RecordItem, variant: 'today' | 'overdue' | 'deadline') => {
+		const isDone = isRecordDoneToday(rec);
 		const isSelected = selectedId === rec.id;
+		const isHobby = rec.properties.taskMode === 'hobby';
 		const priorityVal = typeof rec.properties.priority === 'string' ? rec.properties.priority : '';
 		const priorityOpt = prioritySchema?.options?.find((o) => o.value === priorityVal);
 		const dueStr = typeof rec.properties.due === 'string' ? rec.properties.due.slice(0, 10) : '';
+		const dLeft = dueStr ? daysUntil(todayIso, dueStr) : null;
 
 		return (
 			<div
@@ -157,16 +252,35 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 					{isDone && <Check className="h-3 w-3 stroke-[2.5]" />}
 				</div>
 
+				{isHobby && (
+					<Repeat className="h-3 w-3 shrink-0" style={{ color: 'var(--gl-tag-green-fg)' }} />
+				)}
+				{variant === 'deadline' && (
+					<Flag className="h-3 w-3 shrink-0" style={{ color: 'var(--gl-tag-red-fg)' }} />
+				)}
+
 				<div className={`min-w-0 flex-1 truncate text-[13px] ${isDone ? 'line-through opacity-55' : ''}`}>
 					<RichWikilinkText text={rec.name} previewBridge={previewBridge} />
 				</div>
 
-				{isOverdue && dueStr && (
+				{variant === 'overdue' && dueStr && (
 					<span
 						className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] tabular-nums"
 						style={{ backgroundColor: 'var(--gl-tag-red-bg)', color: 'var(--gl-tag-red-fg)' }}
 					>
 						{dueStr}
+					</span>
+				)}
+
+				{variant === 'deadline' && dueStr && dLeft !== null && (
+					<span
+						className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums"
+						style={{
+							backgroundColor: dLeft <= 3 ? 'var(--gl-tag-red-bg)' : 'var(--gl-tag-orange-bg)',
+							color: dLeft <= 3 ? 'var(--gl-tag-red-fg)' : 'var(--gl-tag-orange-fg)',
+						}}
+					>
+						{dLeft === 1 ? 'Tomorrow' : `D-${dLeft}`} · {dueStr}
 					</span>
 				)}
 
@@ -179,6 +293,9 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 			</div>
 		);
 	};
+
+	const hasTodaySection = overdueItems.length > 0 || todayItems.length > 0;
+	const hasDeadlineSection = upcomingDeadlines.length > 0;
 
 	return (
 		<div
@@ -215,7 +332,9 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 						<NodeCreateOrReferencePopover
 							referenceableNodes={referenceableNodes}
 							placeholder="Add or reference today's task…"
-							onCreateNew={(title) => onCreateRecord({ due: todayIso }, title)}
+							onCreateNew={(title) =>
+								onCreateRecord({ due: todayIso, taskMode: 'todo' }, title)
+							}
 							onReferenceExisting={(nodeId) => onReferenceExisting(nodeId, { due: todayIso })}
 							trigger={
 								<div role="button" tabIndex={0} className="gl-flat text-[11px]">
@@ -228,7 +347,7 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 						<div
 							role="button"
 							tabIndex={0}
-							onClick={() => onCreateRecord({ due: todayIso })}
+							onClick={() => onCreateRecord({ due: todayIso, taskMode: 'todo' })}
 							className="gl-flat text-[11px]"
 						>
 							<Plus className="h-3 w-3" />
@@ -252,16 +371,46 @@ export const TodayTodoView: React.FC<TodayTodoViewProps> = ({
 				/>
 			</div>
 
-			{/* Items */}
-			{allVisible.length === 0 ? (
+			{/* Today & Overdue Tasks */}
+			{!hasTodaySection && !hasDeadlineSection ? (
 				<div className="py-6 text-center text-xs" style={{ color: 'var(--gl-text-faint)' }}>
-					No tasks scheduled for today ({todayIso}). Tasks added on any Calendar for today appear here automatically.
+					No tasks for today ({todayIso}) and no upcoming deadlines.
 				</div>
 			) : (
-				<div className="space-y-0.5">
-					{overdueItems.map((rec) => renderRow(rec, true))}
-					{todayItems.map((rec) => renderRow(rec, false))}
-				</div>
+				<>
+					{hasTodaySection && (
+						<div className="space-y-0.5">
+							{overdueItems.map((rec) => renderRow(rec, 'overdue'))}
+							{todayItems.map((rec) => renderRow(rec, 'today'))}
+						</div>
+					)}
+
+					{/* Clean divider separating Today's TODOs and Upcoming Deadlines */}
+					{hasTodaySection && hasDeadlineSection && (
+						<div
+							className="my-2.5 flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-wider"
+							style={{ color: 'var(--gl-text-faint)' }}
+						>
+							<div className="h-px flex-1" style={{ backgroundColor: 'var(--gl-border)' }} />
+							<span>Upcoming Deadlines</span>
+							<div className="h-px flex-1" style={{ backgroundColor: 'var(--gl-border)' }} />
+						</div>
+					)}
+
+					{hasDeadlineSection && (
+						<div className="space-y-0.5">
+							{!hasTodaySection && (
+								<div
+									className="mb-1 px-2 text-[10.5px] font-semibold uppercase tracking-wider"
+									style={{ color: 'var(--gl-text-faint)' }}
+								>
+									Upcoming Deadlines
+								</div>
+							)}
+							{upcomingDeadlines.map((rec) => renderRow(rec, 'deadline'))}
+						</div>
+					)}
+				</>
 			)}
 		</div>
 	);

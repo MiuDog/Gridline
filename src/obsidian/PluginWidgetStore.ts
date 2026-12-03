@@ -2,6 +2,7 @@ import { normalizePath, type App } from 'obsidian';
 import {
 	createDefaultBoardView,
 	createDefaultCalendarView,
+	createDefaultHobbyListView,
 	createDefaultTableView,
 	createDefaultTimelineView,
 	createDefaultTodayView,
@@ -56,13 +57,23 @@ export class PluginWidgetStore {
 		}
 	}
 
-	createNewWidgetId(kind: 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board'): string {
+	createNewWidgetId(
+		kind: 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board' | 'hobbylist',
+	): string {
 		const rand = Math.random().toString(36).slice(2, 8);
 		return `${kind}-${rand}`;
 	}
 
 	async createWidget(
-		kind: 'table' | 'eisenhower' | 'impact-effort' | 'calendar' | 'today' | 'timeline' | 'board',
+		kind:
+			| 'table'
+			| 'eisenhower'
+			| 'impact-effort'
+			| 'calendar'
+			| 'today'
+			| 'timeline'
+			| 'board'
+			| 'hobbylist',
 	): Promise<StoredWidgetDocument> {
 		const idKind =
 			kind === 'eisenhower' || kind === 'impact-effort' ? 'matrix' : kind;
@@ -78,11 +89,13 @@ export class PluginWidgetStore {
 						? createDefaultTimelineView('view-timeline', 'Gantt Timeline')
 						: kind === 'board'
 							? createDefaultBoardView('view-board', 'Project Board')
-							: kind === 'eisenhower'
-								? createEisenhowerMatrixView('view-matrix', 'Priority Plane')
-								: kind === 'impact-effort'
-									? createImpactEffortMatrixView('view-matrix', 'Impact × Effort')
-									: createDefaultTableView('view-table', 'Table', schema);
+							: kind === 'hobbylist'
+								? createDefaultHobbyListView('view-hobbylist', 'Hobby List')
+								: kind === 'eisenhower'
+									? createEisenhowerMatrixView('view-matrix', 'Priority Plane')
+									: kind === 'impact-effort'
+										? createImpactEffortMatrixView('view-matrix', 'Impact × Effort')
+										: createDefaultTableView('view-table', 'Table', schema);
 
 		const base = createDefaultWorkspaceConfig(id, view.name);
 		const config: WorkspaceConfig = {

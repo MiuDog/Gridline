@@ -37,6 +37,7 @@ export interface CalendarViewProps {
 	view: CalendarViewConfig;
 	previewBridge?: NotePreviewBridge;
 	calendarFetcher?: ExternalCalendarFetcher;
+	globalExternalCalendars?: ExternalCalendarSource[];
 	onOpenSidePeek(recordId: string): void;
 	onPatchRecord(recordId: string, patch: PropertyPatch, label?: string): void;
 	onDeleteRecords?(recordIds: string[]): void;
@@ -91,6 +92,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	view,
 	previewBridge,
 	calendarFetcher,
+	globalExternalCalendars = [],
 	onOpenSidePeek,
 	onPatchRecord,
 	onDeleteRecords,
@@ -112,8 +114,25 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [collapseAll, setCollapseAll] = useState(false);
 
-	// External calendar state
-	const externalSources = view.externalCalendars ?? [];
+	// External calendar state: combines Settings-configured global accounts (per-widget selectable) + legacy per-widget feeds
+	const localSources = view.externalCalendars ?? [];
+	const enabledGlobalSources = useMemo(
+		() => globalExternalCalendars.filter((c) => c.enabled),
+		[globalExternalCalendars],
+	);
+	const selectedGlobalIds = useMemo(() => {
+		if (view.selectedExternalCalendarIds !== undefined) {
+			return new Set(view.selectedExternalCalendarIds);
+		}
+		return new Set(enabledGlobalSources.map((c) => c.id));
+	}, [view.selectedExternalCalendarIds, enabledGlobalSources]);
+
+	const activeExternalSources = useMemo(() => {
+		const pickedGlobal = enabledGlobalSources.filter((c) => selectedGlobalIds.has(c.id));
+		const pickedLocal = localSources.filter((c) => c.enabled);
+		return [...pickedGlobal, ...pickedLocal];
+	}, [enabledGlobalSources, selectedGlobalIds, localSources]);
+
 	const [extEvents, setExtEvents] = useState<ExternalCalendarEvent[]>([]);
 	const [extErrors, setExtErrors] = useState<Record<string, string>>({});
 	const [syncing, setSyncing] = useState(false);
@@ -123,21 +142,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
 	const syncExternalCalendars = useCallback(
 		async (forceRefresh = false) => {
-			if (!calendarFetcher || externalSources.length === 0) {
+			if (!calendarFetcher || activeExternalSources.length === 0) {
 				setExtEvents([]);
 				setExtErrors({});
 				return;
 			}
 			setSyncing(true);
 			try {
-				const res = await calendarFetcher.fetchAll(externalSources, forceRefresh);
+				const res = await calendarFetcher.fetchAll(activeExternalSources, forceRefresh);
 				setExtEvents(res.events);
 				setExtErrors(res.errors);
 			} finally {
 				setSyncing(false);
 			}
 		},
-		[calendarFetcher, externalSources],
+		[calendarFetcher, activeExternalSources],
 	);
 
 	useEffect(() => {
@@ -163,6 +182,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 		const map = new Map<string, RecordItem[]>();
 		const none: RecordItem[] = [];
 		for (const rec of records) {
+			// Respect hobby `hideInCalendar` flag
+			if (rec.properties.taskMode === 'hobby' && rec.properties.hideInCalendar === true) {
+				continue;
+			}
 			const raw = dateSchema
 				? getPropertyValue(rec, dateSchema)
 				: (rec.properties[dateKey] ?? null);
@@ -291,8 +314,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 		setNewCalUrl('');
 	};
 
+	const toggleGlobalCalendar = (calId: string) => {
+		onUpdateView((v) => {
+			const current = new Set(
+				v.selectedExternalCalendarIds ?? enabledGlobalSources.map((c) => c.id),
+			);
+			if (current.has(calId)) current.delete(calId);
+			else current.add(calId);
+			return { ...v, selectedExternalCalendarIds: Array.from(current) };
+		});
+	};
+
 	const weekdays = view.weekStartsOn === 1 ? WEEKDAYS_MON : WEEKDAYS_SUN;
-	const enabledExtCount = externalSources.filter((s) => s.enabled).length;
+	const enabledExtCount = activeExternalSources.length;
 
 	return (
 		<div
@@ -376,8 +410,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 						<Popover.Portal container={portalContainer}>
 							<Popover.Content className="gl-popover w-80 space-y-3 p-3" align="end" sideOffset={6}>
 								<div className="flex items-center justify-between">
-									<span className="text-xs font-semibold">External Calendars (.ics / webcal)</span>
-									{externalSources.length > 0 && (
+									<span className="text-xs font-semibold">External Calendars</span>
+									{activeExternalSources.length > 0 && (
 										<div
 											role="button"
 											tabIndex={0}
@@ -390,9 +424,62 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 									)}
 								</div>
 
-								{externalSources.length > 0 && (
+								{/* Per-widget selection of Global External Calendar Accounts from Settings */}
+								{enabledGlobalSources.length > 0 ? (
 									<div className="space-y-1.5">
-										{externalSources.map((src) => (
+										<div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gl-text-faint)' }}>
+											Connected Accounts (Settings)
+										</div>
+										{enabledGlobalSources.map((src) => (
+											<div
+												key={src.id}
+												className="rounded border px-2 py-1.5 text-xs"
+												style={{ borderColor: 'var(--gl-border)' }}
+											>
+												<label className="flex cursor-pointer items-center gap-1.5">
+													<input
+														type="checkbox"
+														checked={selectedGlobalIds.has(src.id)}
+														onChange={() => toggleGlobalCalendar(src.id)}
+														className="accent-[var(--gl-accent)]"
+													/>
+													<span
+														className="h-2 w-2 shrink-0 rounded-full"
+														style={{ backgroundColor: `var(--gl-tag-${src.color}-fg)` }}
+													/>
+													<span className="truncate font-medium">{src.name}</span>
+													{src.accountLabel && (
+														<span
+															className="ml-auto shrink-0 rounded px-1 text-[10px]"
+															style={{
+																backgroundColor: 'var(--gl-surface)',
+																color: 'var(--gl-text-muted)',
+															}}
+														>
+															{src.accountLabel}
+														</span>
+													)}
+												</label>
+												{extErrors[src.id] && (
+													<div className="mt-1 text-[10.5px]" style={{ color: 'var(--gl-tag-red-fg)' }}>
+														{extErrors[src.id]}
+													</div>
+												)}
+											</div>
+										))}
+									</div>
+								) : (
+									<div className="rounded px-2 py-1.5 text-[11px]" style={{ backgroundColor: 'var(--gl-surface)', color: 'var(--gl-text-muted)' }}>
+										Connect multiple accounts in <strong>Gridline Settings → External calendar accounts</strong>, then pick which ones to display here.
+									</div>
+								)}
+
+								{localSources.length > 0 && (
+									<div className="space-y-1.5 border-t pt-2" style={{ borderColor: 'var(--gl-border)' }}>
+										<div className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gl-text-faint)' }}>
+											Widget-only Feeds
+										</div>
+										{localSources.map((src) => (
 											<div
 												key={src.id}
 												className="rounded border px-2 py-1.5 text-xs"

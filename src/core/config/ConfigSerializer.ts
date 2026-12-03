@@ -4,6 +4,7 @@ import type {
 	CalendarViewConfig,
 	DataSourceScope,
 	FilterGroup,
+	HobbyListViewConfig,
 	InlineItemData,
 	MatrixAxisConfig,
 	MatrixViewConfig,
@@ -37,6 +38,17 @@ export function getDefaultProductivitySchema(): PropertySchema[] {
 	return [
 		{ id: 'title', label: 'Item', type: 'title' },
 		{
+			id: 'taskMode',
+			key: 'taskMode',
+			label: 'Mode',
+			type: 'select',
+			options: [
+				{ value: 'todo', label: 'Todo', color: 'blue' },
+				{ value: 'deadline', label: 'Deadline', color: 'red' },
+				{ value: 'hobby', label: 'Hobby', color: 'green' },
+			],
+		},
+		{
 			id: 'status',
 			key: 'status',
 			label: 'Status',
@@ -61,6 +73,19 @@ export function getDefaultProductivitySchema(): PropertySchema[] {
 		},
 		{ id: 'due', key: 'due', label: 'Date', type: 'date' },
 		{ id: 'start', key: 'start', label: 'Start', type: 'date' },
+		{
+			id: 'recurrence',
+			key: 'recurrence',
+			label: 'Recurrence',
+			type: 'select',
+			options: [
+				{ value: 'daily', label: 'Daily', color: 'green' },
+				{ value: 'weekdays', label: 'Weekdays', color: 'blue' },
+				{ value: 'weekly', label: 'Weekly', color: 'purple' },
+				{ value: 'monthly', label: 'Monthly', color: 'orange' },
+			],
+		},
+		{ id: 'hideInCalendar', key: 'hideInCalendar', label: 'Hide in Calendar', type: 'checkbox' },
 		{ id: 'urgent', key: 'urgent', label: 'Urgent', type: 'checkbox' },
 		{ id: 'important', key: 'important', label: 'Important', type: 'checkbox' },
 		{ id: 'x', key: 'x', label: 'X', type: 'number' },
@@ -171,6 +196,20 @@ export function createDefaultBoardView(
 		visibleProperties: ['priority', 'due'],
 		groupByPropertyId: 'status',
 		cardProperties: ['priority', 'due', 'tags'],
+	};
+}
+
+export function createDefaultHobbyListView(
+	id = 'view-hobbylist',
+	name = 'Hobby List',
+): HobbyListViewConfig {
+	return {
+		id,
+		name,
+		type: 'hobbylist',
+		icon: 'repeat',
+		sorts: [{ propertyId: 'title', direction: 'asc', nulls: 'last' }],
+		visibleProperties: ['recurrence', 'hideInCalendar'],
 	};
 }
 
@@ -322,7 +361,7 @@ export function createDefaultWorkspaceConfig(
 }
 
 interface RawInlineBlockYaml {
-	type?: 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board';
+	type?: 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board' | 'hobbylist';
 	mode?: 'inline' | 'vault';
 	preset?: 'eisenhower' | 'impact-effort';
 	title?: string;
@@ -430,7 +469,15 @@ export function parseGridlineCodeBlock(
 	}
 
 	let primaryView: ViewConfig;
-	if (raw.type === 'today') {
+	if (raw.type === 'hobbylist') {
+		const base = createDefaultHobbyListView('view-hobbylist', raw.title ?? 'Hobby List');
+		primaryView = {
+			...base,
+			name: raw.title ?? base.name,
+			filter: raw.filter ?? base.filter,
+			sorts: Array.isArray(raw.sorts) ? raw.sorts : base.sorts,
+		};
+	} else if (raw.type === 'today') {
 		const base = createDefaultTodayView('view-today', raw.title ?? "Today's TODOs");
 		primaryView = {
 			...base,
@@ -553,6 +600,8 @@ export function serializeGridlineCodeBlock(
 		} else if (view.type === 'board') {
 			out.groupByPropertyId = view.groupByPropertyId;
 			out.cardProperties = view.cardProperties;
+		} else if (view.type === 'hobbylist') {
+			// No extra required fields
 		} else {
 			out.xAxis = view.xAxis;
 			out.yAxis = view.yAxis;

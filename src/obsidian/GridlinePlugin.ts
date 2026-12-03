@@ -18,6 +18,7 @@ import '@ui/styles/gridline.css';
 
 export default class GridlinePlugin extends Plugin {
 	settings: GridlineSettings = { ...DEFAULT_GRIDLINE_SETTINGS };
+	private settingsListeners = new Set<() => void>();
 	nodeStore!: PluginNodeStore;
 	previewBridge!: ObsidianNotePreviewBridge;
 	calendarService!: ObsidianExternalCalendarService;
@@ -93,6 +94,14 @@ export default class GridlinePlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'insert-hobby-list-block',
+			name: 'Insert Hobby List block in current note',
+			editorCallback: (editor: Editor) => {
+				void this.createAndInsertWidget(editor, 'hobbylist');
+			},
+		});
+
+		this.addCommand({
 			id: 'insert-eisenhower-matrix-block',
 			name: 'Insert 2×2 Coordinate Matrix (Urgent × Important) in current note',
 			editorCallback: (editor: Editor) => {
@@ -164,11 +173,26 @@ export default class GridlinePlugin extends Plugin {
 
 	private async createAndInsertWidget(
 		editor: Editor,
-		kind: 'table' | 'eisenhower' | 'impact-effort' | 'calendar' | 'today' | 'timeline' | 'board',
+		kind:
+			| 'table'
+			| 'eisenhower'
+			| 'impact-effort'
+			| 'calendar'
+			| 'today'
+			| 'timeline'
+			| 'board'
+			| 'hobbylist',
 	): Promise<void> {
 		const doc = await this.widgetStore.createWidget(kind);
 		const snippet = `\n${createWidgetReferenceSnippet(doc.id)}\n`;
 		editor.replaceSelection(snippet);
+	}
+
+	subscribeSettings(cb: () => void): () => void {
+		this.settingsListeners.add(cb);
+		return () => {
+			this.settingsListeners.delete(cb);
+		};
 	}
 
 	async loadSettings(): Promise<void> {
@@ -176,10 +200,14 @@ export default class GridlinePlugin extends Plugin {
 		this.settings = {
 			...DEFAULT_GRIDLINE_SETTINGS,
 			...(loaded ?? {}),
+			externalCalendars: Array.isArray(loaded?.externalCalendars)
+				? loaded.externalCalendars
+				: [],
 		};
 	}
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+		for (const cb of this.settingsListeners) cb();
 	}
 }

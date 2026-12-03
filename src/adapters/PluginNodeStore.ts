@@ -553,12 +553,19 @@ export class PluginNodeStore implements DataSourceAdapter {
 		const rec = nodeToRecord(node);
 		if (!matchesScope(rec, scope)) return false;
 
-		// Today's TODOs aggregates scheduled items across ALL calendars/widgets
+		// Today's TODOs aggregates scheduled tasks, upcoming deadlines, and active hobbies across ALL widgets
 		if (scope.widgetType === 'today') {
 			return (
+				node.properties.taskMode === 'hobby' ||
+				node.properties.taskMode === 'deadline' ||
 				(typeof node.properties.due === 'string' && node.properties.due.trim().length > 0) ||
 				(typeof node.properties.start === 'string' && node.properties.start.trim().length > 0)
 			);
+		}
+
+		// Hobby List aggregates all hobby-mode nodes across the plugin
+		if (scope.widgetType === 'hobbylist') {
+			return node.properties.taskMode === 'hobby';
 		}
 
 		if (!scope.widgetId) return true;

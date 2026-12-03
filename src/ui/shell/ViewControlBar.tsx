@@ -16,6 +16,7 @@ import {
 	MoreHorizontal,
 	Plus,
 	Redo2,
+	Repeat,
 	Search,
 	Table2,
 	Trash2,
@@ -111,6 +112,7 @@ function getViewIcon(view: ViewConfig) {
 	if (view.type === 'today') return <CheckSquare className="h-3.5 w-3.5" />;
 	if (view.type === 'timeline') return <GanttChart className="h-3.5 w-3.5" />;
 	if (view.type === 'board') return <Kanban className="h-3.5 w-3.5" />;
+	if (view.type === 'hobbylist') return <Repeat className="h-3.5 w-3.5" />;
 	return <LayoutGrid className="h-3.5 w-3.5" />;
 }
 
