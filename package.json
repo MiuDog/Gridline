@@ -1,6 +1,6 @@
 {
 	"name": "gridline",
-	"version": "0.8.1",
+	"version": "0.9.0",
 	"private": true,
 	"description": "Notion-grade multi-view productivity workspace for Obsidian built on local Markdown Frontmatter.",
 	"author": "MiuDog",

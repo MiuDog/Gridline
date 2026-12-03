@@ -107,6 +107,8 @@ function nodeToRecord(node: GridlineNode): RecordItem {
 		path: node.id,
 		name: node.title,
 		folder: node.collections[0] ?? '',
+		nodeType: node.nodeType,
+		widgetIds: node.widgetIds ? [...node.widgetIds] : undefined,
 		ctime: node.createdAt,
 		mtime: node.updatedAt,
 		tags,
@@ -711,10 +713,23 @@ export class PluginNodeStore implements DataSourceAdapter {
 				if (v !== undefined) props[k] = v as PropertyValue;
 			}
 		}
+		const isChartOrTableWidget = Boolean(
+			input.widgetId &&
+				(input.widgetId.startsWith('matrix-') ||
+					input.widgetId.startsWith('table-') ||
+					input.widgetId.startsWith('board-')),
+		);
+		const inferredNodeType: GridlineNodeType =
+			props.taskMode !== undefined
+				? 'task'
+				: isChartOrTableWidget
+					? 'item'
+					: 'task';
+
 		const node: GridlineNode = {
 			id,
-			nodeType: 'task',
-			title: input.title.trim() || 'New task',
+			nodeType: inferredNodeType,
+			title: input.title.trim() || (inferredNodeType === 'item' ? 'New node' : 'New task'),
 			body: input.body ?? '',
 			collections: input.folder ? [input.folder] : [],
 			widgetIds: input.widgetId ? [input.widgetId] : undefined,

@@ -34,6 +34,207 @@ export interface ParsedInlineBlock {
 	options: GridlineBlockOptions;
 }
 
+/**
+ * Lean schema for Task widgets (Calendar, Today's TODOs, Hobby List).
+ * Keeps task properties clean without chart/matrix coordinates.
+ */
+export function getTaskSchema(): PropertySchema[] {
+	return [
+		{ id: 'title', label: 'Task', type: 'title' },
+		{
+			id: 'taskMode',
+			key: 'taskMode',
+			label: 'Mode',
+			type: 'select',
+			options: [
+				{ value: 'todo', label: 'Todo', color: 'blue' },
+				{ value: 'deadline', label: 'Deadline', color: 'red' },
+				{ value: 'hobby', label: 'Hobby', color: 'green' },
+			],
+		},
+		{
+			id: 'status',
+			key: 'status',
+			label: 'Status',
+			type: 'select',
+			options: [
+				{ value: 'todo', label: 'Todo', color: 'gray' },
+				{ value: 'doing', label: 'Doing', color: 'blue' },
+				{ value: 'done', label: 'Done', color: 'green' },
+			],
+		},
+		{
+			id: 'priority',
+			key: 'priority',
+			label: 'Priority',
+			type: 'select',
+			options: [
+				{ value: 'high', label: 'High', color: 'red' },
+				{ value: 'medium', label: 'Medium', color: 'orange' },
+				{ value: 'low', label: 'Low', color: 'gray' },
+			],
+		},
+		{ id: 'due', key: 'due', label: 'Date', type: 'date' },
+		{ id: 'start', key: 'start', label: 'Start', type: 'date' },
+		{
+			id: 'recurrence',
+			key: 'recurrence',
+			label: 'Recurrence',
+			type: 'select',
+			options: [
+				{ value: 'daily', label: 'Daily', color: 'green' },
+				{ value: 'weekdays', label: 'Weekdays', color: 'blue' },
+				{ value: 'weekly', label: 'Weekly', color: 'purple' },
+				{ value: 'monthly', label: 'Monthly', color: 'orange' },
+			],
+		},
+		{ id: 'hideInCalendar', key: 'hideInCalendar', label: 'Hide in Calendar', type: 'checkbox' },
+	];
+}
+
+/**
+ * Lean schema for 2x2 Coordinate Matrix chart nodes — only coordinates, priority, and tags.
+ */
+export function getMatrixSchema(): PropertySchema[] {
+	return [
+		{ id: 'title', label: 'Node', type: 'title' },
+		{ id: 'x', key: 'x', label: 'X', type: 'number' },
+		{ id: 'y', key: 'y', label: 'Y', type: 'number' },
+		{
+			id: 'priority',
+			key: 'priority',
+			label: 'Priority',
+			type: 'select',
+			options: [
+				{ value: 'high', label: 'High', color: 'red' },
+				{ value: 'medium', label: 'Medium', color: 'orange' },
+				{ value: 'low', label: 'Low', color: 'gray' },
+			],
+		},
+		{
+			id: 'tags',
+			key: 'tags',
+			label: 'Tags',
+			type: 'multi_select',
+			options: [
+				{ value: 'work', color: 'blue' },
+				{ value: 'personal', color: 'green' },
+				{ value: 'idea', color: 'purple' },
+			],
+		},
+	];
+}
+
+/**
+ * Lean starter schema for Tables — users freely add, rename, or delete columns.
+ */
+export function getTableSchema(): PropertySchema[] {
+	return [
+		{ id: 'title', label: 'Item', type: 'title' },
+		{
+			id: 'status',
+			key: 'status',
+			label: 'Status',
+			type: 'select',
+			options: [
+				{ value: 'todo', label: 'Todo', color: 'gray' },
+				{ value: 'doing', label: 'Doing', color: 'blue' },
+				{ value: 'blocked', label: 'Blocked', color: 'red' },
+				{ value: 'done', label: 'Done', color: 'green' },
+			],
+		},
+		{
+			id: 'priority',
+			key: 'priority',
+			label: 'Priority',
+			type: 'select',
+			options: [
+				{ value: 'high', label: 'High', color: 'red' },
+				{ value: 'medium', label: 'Medium', color: 'orange' },
+				{ value: 'low', label: 'Low', color: 'gray' },
+			],
+		},
+		{ id: 'due', key: 'due', label: 'Date', type: 'date' },
+	];
+}
+
+/**
+ * Lean schema for Gantt Timeline widgets.
+ */
+export function getTimelineSchema(): PropertySchema[] {
+	return [
+		{ id: 'title', label: 'Task', type: 'title' },
+		{
+			id: 'status',
+			key: 'status',
+			label: 'Status',
+			type: 'select',
+			options: [
+				{ value: 'todo', label: 'Todo', color: 'gray' },
+				{ value: 'doing', label: 'Doing', color: 'blue' },
+				{ value: 'done', label: 'Done', color: 'green' },
+			],
+		},
+		{ id: 'start', key: 'start', label: 'Start', type: 'date' },
+		{ id: 'due', key: 'due', label: 'End', type: 'date' },
+		{
+			id: 'priority',
+			key: 'priority',
+			label: 'Priority',
+			type: 'select',
+			options: [
+				{ value: 'high', label: 'High', color: 'red' },
+				{ value: 'medium', label: 'Medium', color: 'orange' },
+				{ value: 'low', label: 'Low', color: 'gray' },
+			],
+		},
+	];
+}
+
+/**
+ * Lean schema for Kanban Project Boards.
+ */
+export function getBoardSchema(): PropertySchema[] {
+	return [
+		{ id: 'title', label: 'Card', type: 'title' },
+		{
+			id: 'status',
+			key: 'status',
+			label: 'Column',
+			type: 'select',
+			options: [
+				{ value: 'todo', label: 'Todo', color: 'gray' },
+				{ value: 'doing', label: 'Doing', color: 'blue' },
+				{ value: 'blocked', label: 'Blocked', color: 'red' },
+				{ value: 'done', label: 'Done', color: 'green' },
+			],
+		},
+		{
+			id: 'priority',
+			key: 'priority',
+			label: 'Priority',
+			type: 'select',
+			options: [
+				{ value: 'high', label: 'High', color: 'red' },
+				{ value: 'medium', label: 'Medium', color: 'orange' },
+				{ value: 'low', label: 'Low', color: 'gray' },
+			],
+		},
+		{ id: 'due', key: 'due', label: 'Date', type: 'date' },
+		{
+			id: 'tags',
+			key: 'tags',
+			label: 'Tags',
+			type: 'multi_select',
+			options: [
+				{ value: 'work', color: 'blue' },
+				{ value: 'personal', color: 'green' },
+				{ value: 'idea', color: 'purple' },
+			],
+		},
+	];
+}
+
 export function getDefaultProductivitySchema(): PropertySchema[] {
 	return [
 		{ id: 'title', label: 'Item', type: 'title' },
@@ -163,6 +364,7 @@ export function createDefaultTodayView(
 		visibleProperties: ['status', 'priority', 'due'],
 		datePropertyId: 'due',
 		includeOverdue: true,
+		subscribedCalendarIds: [],
 	};
 }
 

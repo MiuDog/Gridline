@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import * as Popover from '@radix-ui/react-popover';
 import {
 	CalendarSync,
+	Check,
 	ChevronLeft,
 	ChevronRight,
+	Copy,
 	ExternalLink,
 	MapPin,
 	Maximize2,
@@ -34,6 +36,7 @@ import { getGridlinePortalContainer } from '@ui/components/portal';
 import { NodeCreateOrReferencePopover } from '@ui/components/NodeCreateOrReferencePopover';
 
 export interface CalendarViewProps {
+	widgetId?: string;
 	records: RecordItem[];
 	referenceableNodes?: RecordItem[];
 	schemas: PropertySchema[];
@@ -93,6 +96,7 @@ function buildMonthGrid(year: number, month: number, weekStartsOn: 0 | 1): Date[
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
+	widgetId,
 	records,
 	referenceableNodes = [],
 	schemas,
@@ -121,6 +125,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	const [dragOverIso, setDragOverIso] = useState<string | null>(null);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [collapseAll, setCollapseAll] = useState(false);
+	const [copiedId, setCopiedId] = useState(false);
+
+	const handleCopyCalendarId = () => {
+		if (!widgetId) return;
+		if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+			void navigator.clipboard.writeText(widgetId);
+		}
+		setCopiedId(true);
+		setTimeout(() => setCopiedId(false), 1600);
+	};
 
 	// External calendar state: combines Settings-configured global accounts (per-widget selectable) + legacy per-widget feeds
 	const localSources = view.externalCalendars ?? [];
@@ -474,6 +488,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 				</div>
 
 				<div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+					{widgetId && (
+						<div
+							role="button"
+							tabIndex={0}
+							data-active={copiedId ? 'true' : undefined}
+							onClick={handleCopyCalendarId}
+							className="gl-flat text-[11px]"
+							title={`Copy Calendar ID (${widgetId}) to subscribe in Today's TODOs`}
+						>
+							{copiedId ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+							<span>{copiedId ? 'Copied' : 'ID'}</span>
+						</div>
+					)}
 					<div
 						role="button"
 						tabIndex={0}

@@ -9,7 +9,11 @@ import {
 	createDefaultWorkspaceConfig,
 	createEisenhowerMatrixView,
 	createImpactEffortMatrixView,
-	getDefaultProductivitySchema,
+	getBoardSchema,
+	getMatrixSchema,
+	getTableSchema,
+	getTaskSchema,
+	getTimelineSchema,
 	type GridlineBlockOptions,
 	type InlineItemData,
 	type WorkspaceConfig,
@@ -78,7 +82,16 @@ export class PluginWidgetStore {
 		const idKind =
 			kind === 'eisenhower' || kind === 'impact-effort' ? 'matrix' : kind;
 		const id = this.createNewWidgetId(idKind);
-		const schema = getDefaultProductivitySchema();
+		const schema =
+			kind === 'calendar' || kind === 'today' || kind === 'hobbylist'
+				? getTaskSchema()
+				: kind === 'eisenhower' || kind === 'impact-effort'
+					? getMatrixSchema()
+					: kind === 'timeline'
+						? getTimelineSchema()
+						: kind === 'board'
+							? getBoardSchema()
+							: getTableSchema();
 
 		const view =
 			kind === 'calendar'

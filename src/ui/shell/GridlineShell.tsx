@@ -15,6 +15,7 @@ import {
 	type MatrixViewConfig,
 	type NotePreviewBridge,
 	type SelectOption,
+	type SubscribedCalendarMeta,
 	type TableViewConfig,
 	type TimelineViewConfig,
 	type TodayViewConfig,
@@ -39,6 +40,7 @@ export interface GridlineShellProps {
 	previewBridge?: NotePreviewBridge;
 	calendarFetcher?: ExternalCalendarFetcher;
 	globalExternalCalendars?: ExternalCalendarSource[];
+	resolveSubscribedCalendars?: (calendarIds: string[]) => Promise<SubscribedCalendarMeta[]>;
 	onSyncExternalDeadlines?: (
 		source: ExternalCalendarSource,
 		events: ExternalCalendarEvent[],
@@ -56,6 +58,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 	previewBridge,
 	calendarFetcher,
 	globalExternalCalendars = [],
+	resolveSubscribedCalendars,
 	onSyncExternalDeadlines,
 	todayDeadlineRangeDays = 7,
 	toolbarMode = 'minimal',
@@ -265,11 +268,15 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 				/>
 			) : activeView.type === 'today' ? (
 				<TodayTodoView
+					widgetId={config.id}
 					records={queryResult.records}
 					referenceableNodes={referenceableNodes}
 					schemas={mergedSchema}
 					view={activeView as TodayViewConfig}
 					deadlineRangeDays={todayDeadlineRangeDays}
+					calendarFetcher={calendarFetcher}
+					globalExternalCalendars={globalExternalCalendars}
+					resolveSubscribedCalendars={resolveSubscribedCalendars}
 					previewBridge={previewBridge}
 					onOpenSidePeek={state.openSidePeek}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
@@ -340,6 +347,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 				/>
 			) : activeView.type === 'calendar' ? (
 				<CalendarView
+					widgetId={config.id}
 					records={queryResult.records}
 					referenceableNodes={referenceableNodes}
 					schemas={mergedSchema}

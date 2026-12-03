@@ -7,6 +7,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import {
 	parseGridlineCodeBlock,
 	parseWidgetReferenceId,
+	type CalendarViewConfig,
+	type ExternalCalendarSource,
+	type SubscribedCalendarMeta,
 	type WorkspaceConfig,
 } from '@core/index';
 import { createWorkspaceStore, type WorkspaceStoreApi } from '@ui/store/createWorkspaceStore';
@@ -148,6 +151,43 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 			this.themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 			syncPortalTheme();
 
+			const resolveSubscribedCalendars = async (
+				calendarIds: string[],
+			): Promise<SubscribedCalendarMeta[]> => {
+				const enabledGlobal = this.plugin.settings.externalCalendars.filter((c) => c.enabled);
+				return Promise.all(
+					calendarIds.map(async (calId): Promise<SubscribedCalendarMeta> => {
+						const calDoc = await this.plugin.widgetStore.loadWidget(calId);
+						if (!calDoc) {
+							return { id: calId, name: calId, found: false, externalSources: [] };
+						}
+						const calView = calDoc.config.views.find(
+							(v): v is CalendarViewConfig => v.type === 'calendar',
+						);
+						const pickedGlobal =
+							calView?.selectedExternalCalendarIds !== undefined
+								? enabledGlobal.filter((c) =>
+										calView.selectedExternalCalendarIds!.includes(c.id),
+									)
+								: enabledGlobal;
+						const pickedLocal = (calView?.externalCalendars ?? []).filter((c) => c.enabled);
+						const seen = new Set<string>();
+						const externalSources: ExternalCalendarSource[] = [];
+						for (const src of [...pickedGlobal, ...pickedLocal]) {
+							if (!src.url.trim() || seen.has(src.id)) continue;
+							seen.add(src.id);
+							externalSources.push(src);
+						}
+						return {
+							id: calId,
+							name: calView?.name || calDoc.config.title || calId,
+							found: true,
+							externalSources,
+						};
+					}),
+				);
+			};
+
 			this.root = createRoot(hostEl);
 			const renderShell = () => {
 				this.root?.render(
@@ -157,6 +197,7 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 						previewBridge: this.plugin.previewBridge,
 						calendarFetcher: this.plugin.calendarService,
 						globalExternalCalendars: this.plugin.settings.externalCalendars,
+						resolveSubscribedCalendars,
 						onSyncExternalDeadlines: (source, events) => {
 							this.plugin.syncDeadlineEventsForSource(source, events);
 						},

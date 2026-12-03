@@ -133,7 +133,39 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 		setNewPropOpen(false);
 	};
 
-	const editableSchemas = schemas.filter((s) => s.type !== 'title');
+	const INTERNAL_KEYS = new Set([
+		'linkedNote',
+		'collapsed',
+		'completedDates',
+		'externalSourceId',
+		'externalUid',
+		'externalUrl',
+		'externalCourse',
+	]);
+	const CHART_ONLY_KEYS = new Set(['x', 'y', 'urgent', 'important', 'impact', 'effort']);
+	const TASK_ONLY_KEYS = new Set(['taskMode', 'recurrence', 'hideInCalendar']);
+	const isTaskNode =
+		record.nodeType === 'task' ||
+		typeof record.properties.taskMode === 'string';
+	const isHobbyMode = record.properties.taskMode === 'hobby';
+
+	const editableSchemas = schemas.filter((s) => {
+		if (s.type === 'title') return false;
+		if (INTERNAL_KEYS.has(s.id)) return false;
+		if (isTaskNode) {
+			if (CHART_ONLY_KEYS.has(s.id) && record.properties[s.id] === undefined) {
+				return false;
+			}
+			if ((s.id === 'recurrence' || s.id === 'hideInCalendar') && !isHobbyMode) {
+				return false;
+			}
+		} else {
+			if (TASK_ONLY_KEYS.has(s.id) && record.properties[s.id] === undefined) {
+				return false;
+			}
+		}
+		return true;
+	});
 
 	return (
 		<div className="gl-root flex h-full flex-col overflow-hidden">
@@ -143,7 +175,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
 				style={{ borderColor: 'var(--gl-border)' }}
 			>
 				<span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--gl-text-muted)' }}>
-					Node Properties
+					{isTaskNode ? 'Task Properties' : 'Node Properties'}
 				</span>
 				<div className="flex items-center gap-1">
 					<div

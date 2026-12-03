@@ -16,7 +16,7 @@ export interface TaskProgressMeta {
 }
 
 export interface RecordItem {
-	/** Stable ID: normalized Vault path (e.g. "Tasks/Design DB.md") */
+	/** Stable ID: normalized Vault path (e.g. "Tasks/Design DB.md") or plugin node ID */
 	id: string;
 	/** Vault relative path with forward slashes */
 	path: string;
@@ -24,6 +24,10 @@ export interface RecordItem {
 	name: string;
 	/** Folder path ("" for vault root) */
 	folder: string;
+	/** Semantic node kind for plugin-owned nodes ('task' vs chart/table 'item') */
+	nodeType?: 'task' | 'event' | 'item';
+	/** Widget IDs where this node is owned or referenced */
+	widgetIds?: string[];
 	/** Creation timestamp (ms) */
 	ctime: number;
 	/** Last modified timestamp (ms) */
@@ -324,10 +328,19 @@ export interface CalendarViewConfig extends BaseViewConfig {
 	externalCalendars?: ExternalCalendarSource[];
 }
 
+export interface SubscribedCalendarMeta {
+	id: string;
+	name: string;
+	found: boolean;
+	externalSources: ExternalCalendarSource[];
+}
+
 export interface TodayViewConfig extends BaseViewConfig {
 	type: 'today';
 	datePropertyId: string;
 	includeOverdue: boolean;
+	/** Calendar widget IDs subscribed by this Today's TODOs widget */
+	subscribedCalendarIds?: string[];
 }
 
 export interface TimelineViewConfig extends BaseViewConfig {
