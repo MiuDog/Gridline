@@ -28,9 +28,11 @@ import {
 import type { ExternalCalendarFetcher } from '@adapters/ExternalCalendarService';
 import { RichWikilinkText } from '@ui/components/RichWikilinkText';
 import { getGridlinePortalContainer } from '@ui/components/portal';
+import { NodeCreateOrReferencePopover } from '@ui/components/NodeCreateOrReferencePopover';
 
 export interface CalendarViewProps {
 	records: RecordItem[];
+	referenceableNodes?: RecordItem[];
 	schemas: PropertySchema[];
 	view: CalendarViewConfig;
 	previewBridge?: NotePreviewBridge;
@@ -38,7 +40,14 @@ export interface CalendarViewProps {
 	onOpenSidePeek(recordId: string): void;
 	onPatchRecord(recordId: string, patch: PropertyPatch, label?: string): void;
 	onDeleteRecords?(recordIds: string[]): void;
-	onCreateRecord(extraProps?: Record<string, string | number | boolean | null>): void;
+	onCreateRecord(
+		extraProps?: Record<string, string | number | boolean | null>,
+		title?: string,
+	): void;
+	onReferenceExisting?(
+		nodeId: string,
+		extraProps?: Record<string, string | number | boolean | null>,
+	): void;
 	onUpdateView(updater: (view: CalendarViewConfig) => CalendarViewConfig): void;
 }
 
@@ -77,6 +86,7 @@ function buildMonthGrid(year: number, month: number, weekStartsOn: 0 | 1): Date[
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
 	records,
+	referenceableNodes = [],
 	schemas,
 	view,
 	previewBridge,
@@ -85,6 +95,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 	onPatchRecord,
 	onDeleteRecords,
 	onCreateRecord,
+	onReferenceExisting,
 	onUpdateView,
 }) => {
 	const instanceId = useId();
@@ -550,18 +561,41 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 								>
 									{dateObj.getDate()}
 								</span>
-								<div
-									role="button"
-									tabIndex={0}
-									onClick={(e) => {
-										e.stopPropagation();
-										onCreateRecord({ [dateKey]: iso });
-									}}
-									title={`Add item on ${iso}`}
-									className="gl-flat-icon opacity-0 group-hover:opacity-100"
-								>
-									<Plus className="h-3 w-3" />
-								</div>
+								{onReferenceExisting ? (
+									<NodeCreateOrReferencePopover
+										referenceableNodes={referenceableNodes}
+										placeholder={`Add or reference on ${iso}…`}
+										align="end"
+										onCreateNew={(title) => onCreateRecord({ [dateKey]: iso }, title)}
+										onReferenceExisting={(nodeId) =>
+											onReferenceExisting(nodeId, { [dateKey]: iso })
+										}
+										trigger={
+											<div
+												role="button"
+												tabIndex={0}
+												onClick={(e) => e.stopPropagation()}
+												title={`Add or reference node on ${iso}`}
+												className="gl-flat-icon opacity-0 group-hover:opacity-100"
+											>
+												<Plus className="h-3 w-3" />
+											</div>
+										}
+									/>
+								) : (
+									<div
+										role="button"
+										tabIndex={0}
+										onClick={(e) => {
+											e.stopPropagation();
+											onCreateRecord({ [dateKey]: iso });
+										}}
+										title={`Add item on ${iso}`}
+										className="gl-flat-icon opacity-0 group-hover:opacity-100"
+									>
+										<Plus className="h-3 w-3" />
+									</div>
+								)}
 							</div>
 
 							<div className="space-y-1">

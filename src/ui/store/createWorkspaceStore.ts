@@ -66,6 +66,11 @@ export interface WorkspaceStoreState {
 		properties?: Record<string, PropertyValue>;
 		openPeek?: boolean;
 	}): Promise<RecordItem | null>;
+	referenceExistingRecord(
+		nodeId: string,
+		extraProps?: Record<string, PropertyValue>,
+	): Promise<void>;
+	getReferenceableRecords(): RecordItem[];
 	renameRecord(recordId: string, newTitle: string): Promise<void>;
 	deleteRecords(recordIds: string[]): Promise<void>;
 	undo(): Promise<void>;
@@ -243,8 +248,13 @@ export function createWorkspaceStore(options: {
 			});
 		};
 
-		const initialRecords = adapter.getSnapshot(initialConfig.source);
-		unsubscribe = adapter.subscribe(initialConfig.source, handleRecordEvent);
+		const scopedSource = {
+			...initialConfig.source,
+			widgetId: initialConfig.id,
+			widgetType: initialConfig.views[0]?.type,
+		};
+		const initialRecords = adapter.getSnapshot(scopedSource);
+		unsubscribe = adapter.subscribe(scopedSource, handleRecordEvent);
 		if (adapter.subscribeUndoState) {
 			unsubscribeUndo = adapter.subscribeUndoState((undoSnap) => {
 				set({
@@ -368,6 +378,7 @@ export function createWorkspaceStore(options: {
 					const created = await adapter.createRecord({
 						title: opts?.title ?? 'Untitled Task',
 						folder: config.source.createInFolder || config.source.folders[0] || '',
+						widgetId: config.id,
 						properties,
 					});
 					if (opts?.openPeek !== false) {
@@ -385,6 +396,23 @@ export function createWorkspaceStore(options: {
 				}
 			},
 
+			async referenceExistingRecord(nodeId, extraProps) {
+				if (!adapter.referenceNodeInWidget) return;
+				const { config } = get();
+				try {
+					await adapter.referenceNodeInWidget(nodeId, config.id, extraProps);
+					showToast('Referenced existing node', 'info', usesSharedUndo);
+				} catch (err) {
+					showToast(err instanceof Error ? err.message : 'Failed to reference node', 'error');
+				}
+			},
+
+			getReferenceableRecords() {
+				if (!adapter.listAllRecords) return [];
+				const currentIds = new Set(get().rawRecords.map((r) => r.id));
+				return adapter.listAllRecords().filter((r) => !currentIds.has(r.id));
+			},
+
 			async renameRecord(recordId, newTitle) {
 				try {
 					await adapter.renameRecord(recordId, newTitle);
@@ -395,18 +423,19 @@ export function createWorkspaceStore(options: {
 
 			async deleteRecords(recordIds) {
 				if (recordIds.length === 0) return;
+				const { config } = get();
 				try {
 					if (adapter.deleteRecordsBatch) {
-						await adapter.deleteRecordsBatch(recordIds, true);
+						await adapter.deleteRecordsBatch(recordIds, true, config.id);
 					} else {
 						for (const id of recordIds) {
-							await adapter.deleteRecord(id, true);
+							await adapter.deleteRecord(id, true, config.id);
 						}
 					}
 					set({ selectedIds: [] });
-					showToast(`Deleted ${recordIds.length} item(s)`, 'info', usesSharedUndo);
+					showToast(`Removed ${recordIds.length} item(s)`, 'info', usesSharedUndo);
 				} catch (err) {
-					showToast(err instanceof Error ? err.message : 'Failed to delete item', 'error');
+					showToast(err instanceof Error ? err.message : 'Failed to remove item', 'error');
 				}
 			},
 

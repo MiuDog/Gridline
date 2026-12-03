@@ -119,6 +119,10 @@ export interface DataSourceScope {
 	tagMode?: 'any' | 'all';
 	/** Required frontmatter keys */
 	requiredProperties?: string[];
+	/** Optional widget ID for plugin-owned node membership scoping */
+	widgetId?: string;
+	/** Optional view type hint for legacy unowned node compatibility */
+	widgetType?: ViewType;
 	/** Default folder for new records */
 	createInFolder?: string;
 	/** Optional template path */

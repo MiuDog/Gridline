@@ -171,6 +171,10 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 	};
 
 	const state = store.getState();
+	const referenceableNodes = useMemo(
+		() => state.getReferenceableRecords(),
+		[state, rawRecords],
+	);
 
 	return (
 		<div
@@ -184,6 +188,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					views={config.views}
 					activeView={activeView}
 					schemas={mergedSchema}
+					referenceableNodes={referenceableNodes}
 					searchQuery={searchQuery}
 					totalCount={queryResult.totalBeforeFilter}
 					filteredCount={queryResult.records.length}
@@ -198,7 +203,14 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					onDeleteView={state.deleteView}
 					onUpdateView={(updater) => state.updateViewConfig(activeView.id, updater)}
 					onSearchChange={state.setSearchQuery}
-					onCreateRecord={() => void state.createNewRecord()}
+					onCreateRecord={(title) =>
+						void state.createNewRecord({ title, openPeek: false })
+					}
+					onReferenceExisting={
+						adapter.referenceNodeInWidget
+							? (nodeId) => void state.referenceExistingRecord(nodeId)
+							: undefined
+					}
 					onUndo={() => void state.undo()}
 					onRedo={() => void state.redo()}
 				/>
@@ -232,6 +244,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 			) : activeView.type === 'calendar' ? (
 				<CalendarView
 					records={queryResult.records}
+					referenceableNodes={referenceableNodes}
 					schemas={mergedSchema}
 					view={activeView as CalendarViewConfig}
 					previewBridge={previewBridge}
@@ -239,7 +252,14 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 					onOpenSidePeek={state.openSidePeek}
 					onPatchRecord={(id, patch, label) => void state.applyRecordPatch(id, patch, label)}
 					onDeleteRecords={(ids) => void state.deleteRecords(ids)}
-					onCreateRecord={(props) => void state.createNewRecord({ properties: props })}
+					onCreateRecord={(props, title) =>
+						void state.createNewRecord({ properties: props, title, openPeek: false })
+					}
+					onReferenceExisting={
+						adapter.referenceNodeInWidget
+							? (nodeId, props) => void state.referenceExistingRecord(nodeId, props)
+							: undefined
+					}
 					onUpdateView={(updater) =>
 						state.updateViewConfig(activeView.id, (v) =>
 							v.type === 'calendar' ? updater(v) : v,

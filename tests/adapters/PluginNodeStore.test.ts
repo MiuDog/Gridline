@@ -167,4 +167,37 @@ describe('PluginNodeStore (Shared Cross-Widget Node Pool, Full Undo & Data Prote
 		oldStore.dispose();
 		uninitialized.dispose();
 	});
+
+	it('isolates widget nodes by default and supports explicit cross-widget referencing + safe unlink', async () => {
+		const { storage } = createMemoryStorage();
+		const store = new PluginNodeStore(storage, '.obsidian/plugins/gridline', '0.6.0');
+		await store.load();
+
+		// Create a node inside Matrix widget -> must NOT leak into Calendar widget
+		const matrixNode = await store.createRecord({
+			title: '段考準備',
+			widgetId: 'matrix-1',
+			properties: { x: 60, y: 70 },
+		});
+
+		expect(store.getSnapshot({ folders: [], widgetId: 'matrix-1', widgetType: 'matrix' })).toHaveLength(1);
+		expect(store.getSnapshot({ folders: [], widgetId: 'cal-1', widgetType: 'calendar' })).toHaveLength(0);
+
+		// Explicitly reference it into Calendar on 2026-12-10
+		await store.referenceNodeInWidget(matrixNode.id, 'cal-1', { due: '2026-12-10' });
+		const calSnap = store.getSnapshot({ folders: [], widgetId: 'cal-1', widgetType: 'calendar' });
+		expect(calSnap).toHaveLength(1);
+		expect(calSnap[0].properties.due).toBe('2026-12-10');
+
+		// Removing from Calendar unlinks only Calendar, preserving node in Matrix!
+		await store.deleteRecordsBatch([matrixNode.id], true, 'cal-1');
+		expect(store.getSnapshot({ folders: [], widgetId: 'cal-1', widgetType: 'calendar' })).toHaveLength(0);
+		expect(store.getSnapshot({ folders: [], widgetId: 'matrix-1', widgetType: 'matrix' })).toHaveLength(1);
+
+		// Ctrl+Z restores the Calendar reference!
+		await store.undo();
+		expect(store.getSnapshot({ folders: [], widgetId: 'cal-1', widgetType: 'calendar' })).toHaveLength(1);
+
+		store.dispose();
+	});
 });

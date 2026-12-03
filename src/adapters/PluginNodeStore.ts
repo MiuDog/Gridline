@@ -21,6 +21,8 @@ export interface GridlineNode {
 	title: string;
 	body: string;
 	collections: string[];
+	/** Widget IDs where this node is explicitly owned or referenced */
+	widgetIds?: string[];
 	properties: Record<string, PropertyValue>;
 	createdAt: number;
 	updatedAt: number;
@@ -63,6 +65,7 @@ function cloneNode(node: GridlineNode): GridlineNode {
 	return {
 		...node,
 		collections: [...node.collections],
+		widgetIds: node.widgetIds ? [...node.widgetIds] : undefined,
 		properties: props,
 	};
 }
@@ -120,6 +123,7 @@ function parseNodeStorePayload(raw: string): NodeStoreFile | null {
 				title: typeof n.title === 'string' ? n.title : 'Untitled',
 				body: typeof n.body === 'string' ? n.body : '',
 				collections: Array.isArray(n.collections) ? n.collections : [],
+				widgetIds: Array.isArray(n.widgetIds) ? n.widgetIds : undefined,
 				properties: n.properties ?? {},
 				createdAt: typeof n.createdAt === 'number' ? n.createdAt : Date.now(),
 				updatedAt: typeof n.updatedAt === 'number' ? n.updatedAt : Date.now(),
@@ -511,7 +515,7 @@ export class PluginNodeStore implements DataSourceAdapter {
 					const insertAt = Math.max(0, Math.min(this.order.length, entry.index));
 					this.order.splice(insertAt, 0, restored.id);
 				}
-				this.broadcastUpsert(nodeToRecord(restored));
+				this.broadcastUpsert(restored);
 			}
 		}
 		this.scheduleSave();
@@ -545,9 +549,28 @@ export class PluginNodeStore implements DataSourceAdapter {
 		}
 	}
 
-	private broadcastUpsert(record: RecordItem): void {
+	private matchesNodeScope(node: GridlineNode, scope: DataSourceScope): boolean {
+		const rec = nodeToRecord(node);
+		if (!matchesScope(rec, scope)) return false;
+		if (!scope.widgetId) return true;
+
+		// Explicit widget membership: only show in widgets that own or reference this node
+		if (node.widgetIds && node.widgetIds.length > 0) {
+			return node.widgetIds.includes(scope.widgetId);
+		}
+
+		// Legacy nodes created before 0.6.0 (no widgetIds):
+		// Never dump undated legacy nodes from other widgets into Calendar's Unscheduled tray
+		if (scope.widgetType === 'calendar') {
+			return typeof node.properties.due === 'string' && node.properties.due.trim().length > 0;
+		}
+		return true;
+	}
+
+	private broadcastUpsert(node: GridlineNode): void {
+		const record = nodeToRecord(node);
 		for (const sub of this.subscribers) {
-			if (matchesScope(record, sub.scope)) {
+			if (this.matchesNodeScope(node, sub.scope)) {
 				sub.listener({ type: 'upserted', record });
 			} else {
 				sub.listener({ type: 'deleted', id: record.id });
@@ -561,14 +584,22 @@ export class PluginNodeStore implements DataSourceAdapter {
 		}
 	}
 
+	listAllRecords(): RecordItem[] {
+		const out: RecordItem[] = [];
+		for (const id of this.order) {
+			const node = this.nodes.get(id);
+			if (node) out.push(nodeToRecord(node));
+		}
+		return out;
+	}
+
 	getSnapshot(scope: DataSourceScope): RecordItem[] {
 		const out: RecordItem[] = [];
 		for (const id of this.order) {
 			const node = this.nodes.get(id);
 			if (!node) continue;
-			const rec = nodeToRecord(node);
-			if (matchesScope(rec, scope)) {
-				out.push(rec);
+			if (this.matchesNodeScope(node, scope)) {
+				out.push(nodeToRecord(node));
 			}
 		}
 		return out;
@@ -605,7 +636,7 @@ export class PluginNodeStore implements DataSourceAdapter {
 			after: [{ nodeId: id, index: idx, node: cloneNode(updated) }],
 		});
 		this.scheduleSave();
-		this.broadcastUpsert(nodeToRecord(updated));
+		this.broadcastUpsert(updated);
 	}
 
 	async batchPatch(
@@ -633,7 +664,7 @@ export class PluginNodeStore implements DataSourceAdapter {
 			};
 			this.nodes.set(id, updated);
 			afterList.push({ nodeId: id, index: idx, node: cloneNode(updated) });
-			this.broadcastUpsert(nodeToRecord(updated));
+			this.broadcastUpsert(updated);
 		}
 
 		if (beforeList.length > 0) {
@@ -657,6 +688,7 @@ export class PluginNodeStore implements DataSourceAdapter {
 			title: input.title.trim() || 'New task',
 			body: input.body ?? '',
 			collections: input.folder ? [input.folder] : [],
+			widgetIds: input.widgetId ? [input.widgetId] : undefined,
 			properties: props,
 			createdAt: now,
 			updatedAt: now,
@@ -670,9 +702,47 @@ export class PluginNodeStore implements DataSourceAdapter {
 			after: [{ nodeId: id, index: insertIndex, node: cloneNode(node) }],
 		});
 		this.scheduleSave();
-		const rec = nodeToRecord(node);
-		this.broadcastUpsert(rec);
-		return rec;
+		this.broadcastUpsert(node);
+		return nodeToRecord(node);
+	}
+
+	async referenceNodeInWidget(
+		nodeId: string,
+		widgetId: string,
+		patch?: PropertyPatch,
+	): Promise<void> {
+		const node = this.nodes.get(nodeId);
+		if (!node || !widgetId) return;
+		const idx = this.order.indexOf(nodeId);
+		const before = cloneNode(node);
+
+		const existingWidgets = node.widgetIds ?? [];
+		const nextWidgetIds = existingWidgets.includes(widgetId)
+			? existingWidgets
+			: [...existingWidgets, widgetId];
+
+		const nextProps: Record<string, PropertyValue> = { ...node.properties };
+		if (patch) {
+			for (const [k, v] of Object.entries(patch)) {
+				if (v === undefined) delete nextProps[k];
+				else nextProps[k] = Array.isArray(v) ? [...v] : v;
+			}
+		}
+
+		const updated: GridlineNode = {
+			...node,
+			widgetIds: nextWidgetIds,
+			properties: nextProps,
+			updatedAt: Date.now(),
+		};
+		this.nodes.set(nodeId, updated);
+		this.pushHistory({
+			label: `Reference "${node.title}"`,
+			before: [{ nodeId, index: idx, node: before }],
+			after: [{ nodeId, index: idx, node: cloneNode(updated) }],
+		});
+		this.scheduleSave();
+		this.broadcastUpsert(updated);
 	}
 
 	async renameRecord(id: string, newTitle: string): Promise<string> {
@@ -693,15 +763,15 @@ export class PluginNodeStore implements DataSourceAdapter {
 			after: [{ nodeId: id, index: idx, node: cloneNode(updated) }],
 		});
 		this.scheduleSave();
-		this.broadcastUpsert(nodeToRecord(updated));
+		this.broadcastUpsert(updated);
 		return id;
 	}
 
-	async deleteRecord(id: string): Promise<void> {
-		await this.deleteRecordsBatch([id]);
+	async deleteRecord(id: string, trash = true, widgetId?: string): Promise<void> {
+		await this.deleteRecordsBatch([id], trash, widgetId);
 	}
 
-	async deleteRecordsBatch(ids: string[]): Promise<void> {
+	async deleteRecordsBatch(ids: string[], _trash = true, widgetId?: string): Promise<void> {
 		const beforeList: NodeHistoryOp['before'] = [];
 		const afterList: NodeHistoryOp['after'] = [];
 
@@ -710,21 +780,31 @@ export class PluginNodeStore implements DataSourceAdapter {
 			if (!node) continue;
 			const idx = this.order.indexOf(id);
 			beforeList.push({ nodeId: id, index: idx, node: cloneNode(node) });
-			afterList.push({ nodeId: id, index: idx, node: null });
+
+			// If shared across multiple widgets, unlink only from this widget; otherwise delete node
+			if (widgetId && node.widgetIds && node.widgetIds.length > 1 && node.widgetIds.includes(widgetId)) {
+				const unlinked: GridlineNode = {
+					...cloneNode(node),
+					widgetIds: node.widgetIds.filter((w) => w !== widgetId),
+					updatedAt: Date.now(),
+				};
+				this.nodes.set(id, unlinked);
+				afterList.push({ nodeId: id, index: idx, node: cloneNode(unlinked) });
+				this.broadcastUpsert(unlinked);
+			} else {
+				this.nodes.delete(id);
+				this.order = this.order.filter((itemId) => itemId !== id);
+				afterList.push({ nodeId: id, index: idx, node: null });
+				this.broadcastDelete(id);
+			}
 		}
 
 		if (beforeList.length === 0) return;
 
-		for (const item of beforeList) {
-			this.nodes.delete(item.nodeId);
-			this.order = this.order.filter((id) => id !== item.nodeId);
-			this.broadcastDelete(item.nodeId);
-		}
-
 		const label =
 			beforeList.length === 1
-				? `Delete "${beforeList[0].node?.title ?? 'item'}"`
-				: `Delete ${beforeList.length} items`;
+				? `Remove "${beforeList[0].node?.title ?? 'item'}"`
+				: `Remove ${beforeList.length} items`;
 
 		this.pushHistory({ label, before: beforeList, after: afterList });
 		this.scheduleSave();
@@ -751,7 +831,7 @@ export class PluginNodeStore implements DataSourceAdapter {
 			after: [{ nodeId: id, index: idx, node: cloneNode(updated) }],
 		});
 		this.scheduleSave();
-		this.broadcastUpsert(nodeToRecord(updated));
+		this.broadcastUpsert(updated);
 	}
 
 	dispose(): void {

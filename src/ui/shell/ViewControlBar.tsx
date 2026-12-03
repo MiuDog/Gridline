@@ -24,16 +24,19 @@ import {
 	type FilterGroup,
 	type FilterOperator,
 	type PropertySchema,
+	type RecordItem,
 	type SortRule,
 	type TableViewConfig,
 	type ViewConfig,
 } from '@core/index';
 import { getGridlinePortalContainer } from '@ui/components/portal';
+import { NodeCreateOrReferencePopover } from '@ui/components/NodeCreateOrReferencePopover';
 
 export interface ViewControlBarProps {
 	views: ViewConfig[];
 	activeView: ViewConfig;
 	schemas: PropertySchema[];
+	referenceableNodes?: RecordItem[];
 	searchQuery: string;
 	totalCount: number;
 	filteredCount: number;
@@ -48,7 +51,8 @@ export interface ViewControlBarProps {
 	onDeleteView(viewId: string): void;
 	onUpdateView(updater: (view: ViewConfig) => ViewConfig): void;
 	onSearchChange(q: string): void;
-	onCreateRecord(): void;
+	onCreateRecord(title?: string): void;
+	onReferenceExisting?(nodeId: string): void;
 	onUndo(): void;
 	onRedo(): void;
 }
@@ -108,6 +112,7 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 	views,
 	activeView,
 	schemas,
+	referenceableNodes = [],
 	searchQuery,
 	totalCount,
 	filteredCount,
@@ -120,6 +125,7 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 	onUpdateView,
 	onSearchChange,
 	onCreateRecord,
+	onReferenceExisting,
 	onUndo,
 	onRedo,
 }) => {
@@ -630,16 +636,30 @@ export const ViewControlBar: React.FC<ViewControlBarProps> = ({
 					</Popover.Root>
 				)}
 
-				{/* Flat high-contrast "+ New" control */}
-				<div
-					role="button"
-					tabIndex={0}
-					onClick={onCreateRecord}
-					className="gl-flat-accent ml-1"
-				>
-					<Plus className="h-3.5 w-3.5" />
-					<span>New</span>
-				</div>
+				{/* Flat high-contrast "+ New" control with Create or Reference Existing Node */}
+				{onReferenceExisting ? (
+					<NodeCreateOrReferencePopover
+						referenceableNodes={referenceableNodes}
+						onCreateNew={(title) => onCreateRecord(title)}
+						onReferenceExisting={onReferenceExisting}
+						trigger={
+							<div role="button" tabIndex={0} className="gl-flat-accent ml-1">
+								<Plus className="h-3.5 w-3.5" />
+								<span>New</span>
+							</div>
+						}
+					/>
+				) : (
+					<div
+						role="button"
+						tabIndex={0}
+						onClick={() => onCreateRecord()}
+						className="gl-flat-accent ml-1"
+					>
+						<Plus className="h-3.5 w-3.5" />
+						<span>New</span>
+					</div>
+				)}
 			</div>
 		</div>
 	);
