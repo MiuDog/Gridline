@@ -2,6 +2,7 @@ import { normalizePath, type App } from 'obsidian';
 import {
 	createDefaultBoardView,
 	createDefaultCalendarView,
+	createDefaultColumnsView,
 	createDefaultHobbyListView,
 	createDefaultTableView,
 	createDefaultTimelineView,
@@ -63,7 +64,7 @@ export class PluginWidgetStore {
 	}
 
 	createNewWidgetId(
-		kind: 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board' | 'hobbylist',
+		kind: 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board' | 'hobbylist' | 'columns',
 	): string {
 		const rand = Math.random().toString(36).slice(2, 8);
 		return `${kind}-${rand}`;
@@ -78,38 +79,43 @@ export class PluginWidgetStore {
 			| 'today'
 			| 'timeline'
 			| 'board'
-			| 'hobbylist',
+			| 'hobbylist'
+			| 'columns',
 	): Promise<StoredWidgetDocument> {
 		const idKind =
 			kind === 'eisenhower' || kind === 'impact-effort' ? 'matrix' : kind;
 		const id = this.createNewWidgetId(idKind);
 		const schema =
-			kind === 'calendar' || kind === 'today' || kind === 'hobbylist'
-				? getTaskSchema()
-				: kind === 'eisenhower' || kind === 'impact-effort'
-					? getMatrixSchema()
-					: kind === 'timeline'
-						? getTimelineSchema()
-						: kind === 'board'
-							? getBoardSchema()
-							: getTableSchema();
+			kind === 'columns'
+				? []
+				: kind === 'calendar' || kind === 'today' || kind === 'hobbylist'
+					? getTaskSchema()
+					: kind === 'eisenhower' || kind === 'impact-effort'
+						? getMatrixSchema()
+						: kind === 'timeline'
+							? getTimelineSchema()
+							: kind === 'board'
+								? getBoardSchema()
+								: getTableSchema();
 
 		const view =
-			kind === 'calendar'
-				? createDefaultCalendarView('view-calendar', 'Calendar')
-				: kind === 'today'
-					? createDefaultTodayView('view-today', "Today's TODOs")
-					: kind === 'timeline'
-						? createDefaultTimelineView('view-timeline', 'Gantt Timeline')
-						: kind === 'board'
-							? createDefaultBoardView('view-board', 'Project Board')
-							: kind === 'hobbylist'
-								? createDefaultHobbyListView('view-hobbylist', 'Hobby List')
-								: kind === 'eisenhower'
-									? createEisenhowerMatrixView('view-matrix', 'Priority Plane')
-									: kind === 'impact-effort'
-										? createImpactEffortMatrixView('view-matrix', 'Impact × Effort')
-										: createDefaultTableView('view-table', 'Table', schema);
+			kind === 'columns'
+				? createDefaultColumnsView('view-columns', 'Columns')
+				: kind === 'calendar'
+					? createDefaultCalendarView('view-calendar', 'Calendar')
+					: kind === 'today'
+						? createDefaultTodayView('view-today', "Today's TODOs")
+						: kind === 'timeline'
+							? createDefaultTimelineView('view-timeline', 'Gantt Timeline')
+							: kind === 'board'
+								? createDefaultBoardView('view-board', 'Project Board')
+								: kind === 'hobbylist'
+									? createDefaultHobbyListView('view-hobbylist', 'Hobby List')
+									: kind === 'eisenhower'
+										? createEisenhowerMatrixView('view-matrix', 'Priority Plane')
+										: kind === 'impact-effort'
+											? createImpactEffortMatrixView('view-matrix', 'Impact × Effort')
+											: createDefaultTableView('view-table', 'Table', schema);
 
 		const base = createDefaultWorkspaceConfig(id, view.name);
 		const config: WorkspaceConfig = {

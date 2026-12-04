@@ -188,7 +188,15 @@ export type AggregationType =
 	| 'max'
 	| 'percent_checked';
 
-export type ViewType = 'table' | 'matrix' | 'calendar' | 'today' | 'timeline' | 'board' | 'hobbylist';
+export type ViewType =
+	| 'table'
+	| 'matrix'
+	| 'calendar'
+	| 'today'
+	| 'timeline'
+	| 'board'
+	| 'hobbylist'
+	| 'columns';
 
 export interface BaseViewConfig {
 	id: string;
@@ -360,6 +368,19 @@ export interface HobbyListViewConfig extends BaseViewConfig {
 	type: 'hobbylist';
 }
 
+export interface ColumnPaneItem {
+	id: string;
+	/** Relative flex width weight (normalized around 100 across all columns) */
+	ratio: number;
+	/** Raw Obsidian Markdown content rendered natively inside this column (Gridline blocks disallowed) */
+	content: string;
+}
+
+export interface ColumnsViewConfig extends BaseViewConfig {
+	type: 'columns';
+	columns: ColumnPaneItem[];
+}
+
 export type ViewConfig =
 	| TableViewConfig
 	| MatrixViewConfig
@@ -367,7 +388,8 @@ export type ViewConfig =
 	| TodayViewConfig
 	| TimelineViewConfig
 	| BoardViewConfig
-	| HobbyListViewConfig;
+	| HobbyListViewConfig
+	| ColumnsViewConfig;
 
 export interface InlineItemData {
 	id?: string;

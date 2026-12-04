@@ -8,6 +8,7 @@ import {
 	executeQueryPipeline,
 	type BoardViewConfig,
 	type CalendarViewConfig,
+	type ColumnsViewConfig,
 	type DataSourceAdapter,
 	type ExternalCalendarEvent,
 	type ExternalCalendarSource,
@@ -31,6 +32,7 @@ import { TodayTodoView } from '@ui/views/today/TodayTodoView';
 import { TimelineView } from '@ui/views/timeline/TimelineView';
 import { BoardView } from '@ui/views/board/BoardView';
 import { HobbyListView } from '@ui/views/hobby/HobbyListView';
+import { ColumnsView, type NativeMarkdownRenderer } from '@ui/views/columns/ColumnsView';
 import { SidePeekDrawer } from '@ui/sidepeek/SidePeekDrawer';
 import { getGridlinePortalContainer } from '@ui/components/portal';
 
@@ -41,6 +43,7 @@ export interface GridlineShellProps {
 	calendarFetcher?: ExternalCalendarFetcher;
 	globalExternalCalendars?: ExternalCalendarSource[];
 	resolveSubscribedCalendars?: (calendarIds: string[]) => Promise<SubscribedCalendarMeta[]>;
+	markdownRenderer?: NativeMarkdownRenderer;
 	onSyncExternalDeadlines?: (
 		source: ExternalCalendarSource,
 		events: ExternalCalendarEvent[],
@@ -59,6 +62,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 	calendarFetcher,
 	globalExternalCalendars = [],
 	resolveSubscribedCalendars,
+	markdownRenderer,
 	onSyncExternalDeadlines,
 	todayDeadlineRangeDays = 7,
 	toolbarMode = 'minimal',
@@ -205,7 +209,7 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 				autoHeight ? '' : 'h-full'
 			} ${themeClass ?? ''}`}
 		>
-			{toolbarMode !== 'hidden' && (
+			{toolbarMode !== 'hidden' && activeView.type !== 'columns' && (
 				<ViewControlBar
 					views={config.views}
 					activeView={activeView}
@@ -332,6 +336,16 @@ export const GridlineShell: React.FC<GridlineShellProps> = ({
 							: undefined
 					}
 					onUpdateSchema={state.updateSchema}
+				/>
+			) : activeView.type === 'columns' ? (
+				<ColumnsView
+					view={activeView as ColumnsViewConfig}
+					markdownRenderer={markdownRenderer}
+					onUpdateView={(updater) =>
+						state.updateViewConfig(activeView.id, (v) =>
+							v.type === 'columns' ? updater(v) : v,
+						)
+					}
 				/>
 			) : activeView.type === 'hobbylist' ? (
 				<HobbyListView

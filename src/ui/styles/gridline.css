@@ -516,3 +516,117 @@ body .gl-root input.gl-bare-input:focus-visible {
 body.is-mobile .gl-root .gl-touch-target {
 	min-height: 40px;
 }
+
+/* ==========================================================================
+   Multi-Column Layout Widget (.gl-columns-*)
+   ========================================================================== */
+.gl-columns-pane {
+	min-width: 0;
+	min-height: 88px;
+	padding: 8px 10px;
+	border-radius: var(--gl-radius-sm);
+	border: 1px solid transparent;
+	background: transparent;
+	cursor: pointer;
+	overflow-x: auto;
+	transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.gl-columns-pane:hover {
+	border-color: var(--gl-border);
+}
+
+.gl-columns-pane[data-selected="true"] {
+	border-color: var(--gl-accent);
+	box-shadow: 0 0 0 1px var(--gl-accent);
+	background: color-mix(in srgb, var(--gl-accent) 4%, transparent);
+}
+
+.gl-columns-pane[data-editing="true"] {
+	cursor: text;
+	background: var(--gl-surface);
+	border-color: var(--gl-accent);
+}
+
+.gl-columns-placeholder {
+	font-size: 12px;
+	color: var(--gl-text-faint);
+	user-select: none;
+	padding: 4px 0;
+}
+
+.gl-columns-markdown {
+	font-size: var(--font-text-size, 14px);
+	line-height: 1.6;
+	word-break: break-word;
+}
+
+.gl-columns-markdown > :first-child {
+	margin-top: 0;
+}
+
+.gl-columns-markdown > :last-child {
+	margin-bottom: 0;
+}
+
+body .gl-root .gl-columns-editor,
+body .gl-root .gl-columns-editor:hover,
+body .gl-root .gl-columns-editor:focus {
+	width: 100% !important;
+	min-height: 96px !important;
+	padding: 2px 0 !important;
+	margin: 0 !important;
+	border: none !important;
+	background: transparent !important;
+	outline: none !important;
+	box-shadow: none !important;
+	resize: none !important;
+	font-family: var(--font-text, var(--gl-font-sans)) !important;
+	font-size: 13.5px !important;
+	line-height: 1.55 !important;
+	color: var(--gl-text) !important;
+}
+
+.gl-col-resizer {
+	flex: 0 0 12px;
+	display: flex;
+	align-items: stretch;
+	justify-content: center;
+	cursor: col-resize;
+	user-select: none;
+	touch-action: none;
+}
+
+.gl-col-resizer-line {
+	width: 2px;
+	border-radius: 999px;
+	background: var(--gl-border);
+	transition: background-color 120ms ease, width 120ms ease;
+}
+
+.gl-col-resizer:hover .gl-col-resizer-line,
+.gl-col-resizer:active .gl-col-resizer-line {
+	width: 3px;
+	background: var(--gl-accent);
+}
+
+.gl-col-add-btn {
+	flex: 0 0 26px;
+	margin-left: 6px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--gl-radius-sm);
+	border: 1px dashed var(--gl-border);
+	color: var(--gl-text-faint);
+	background: transparent;
+	cursor: pointer;
+	user-select: none;
+	transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.gl-col-add-btn:hover {
+	background: var(--gl-surface-hover);
+	border-color: var(--gl-accent);
+	color: var(--gl-accent);
+}

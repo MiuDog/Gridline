@@ -2,6 +2,7 @@ import yaml from 'js-yaml';
 import type {
 	BoardViewConfig,
 	CalendarViewConfig,
+	ColumnsViewConfig,
 	DataSourceScope,
 	FilterGroup,
 	HobbyListViewConfig,
@@ -415,6 +416,24 @@ export function createDefaultHobbyListView(
 	};
 }
 
+export function createDefaultColumnsView(
+	id = 'view-columns',
+	name = 'Columns',
+): ColumnsViewConfig {
+	return {
+		id,
+		name,
+		type: 'columns',
+		icon: 'columns',
+		sorts: [],
+		visibleProperties: [],
+		columns: [
+			{ id: 'col-1', ratio: 50, content: '' },
+			{ id: 'col-2', ratio: 50, content: '' },
+		],
+	};
+}
+
 export function createEisenhowerMatrixView(
 	id = 'view-matrix-eisenhower',
 	name = 'Quadrant Grid',
@@ -804,6 +823,8 @@ export function serializeGridlineCodeBlock(
 			out.cardProperties = view.cardProperties;
 		} else if (view.type === 'hobbylist') {
 			// No extra required fields
+		} else if (view.type === 'columns') {
+			out.columns = view.columns;
 		} else {
 			out.xAxis = view.xAxis;
 			out.yAxis = view.yAxis;

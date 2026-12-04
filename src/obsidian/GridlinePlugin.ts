@@ -129,6 +129,14 @@ export default class GridlinePlugin extends Plugin {
 		});
 
 		this.addCommand({
+			id: 'insert-columns-block',
+			name: 'Insert Multi-Column Layout (Columns) block in current note',
+			editorCallback: (editor: Editor) => {
+				void this.createAndInsertWidget(editor, 'columns');
+			},
+		});
+
+		this.addCommand({
 			id: 'insert-eisenhower-matrix-block',
 			name: 'Insert 2×2 Coordinate Matrix (Urgent × Important) in current note',
 			editorCallback: (editor: Editor) => {
@@ -340,7 +348,8 @@ export default class GridlinePlugin extends Plugin {
 			| 'today'
 			| 'timeline'
 			| 'board'
-			| 'hobbylist',
+			| 'hobbylist'
+			| 'columns',
 	): Promise<void> {
 		const doc = await this.widgetStore.createWidget(kind);
 		const snippet = `\n${createWidgetReferenceSnippet(doc.id)}\n`;

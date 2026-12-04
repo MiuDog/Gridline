@@ -1,5 +1,7 @@
 import {
+	Component,
 	MarkdownRenderChild,
+	MarkdownRenderer,
 	type MarkdownPostProcessorContext,
 } from 'obsidian';
 import React from 'react';
@@ -56,6 +58,18 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 
 	private async mount(): Promise<void> {
 		try {
+			// Guard against nesting Gridline widgets inside Multi-Column layouts
+			if (this.containerEl.closest('.gl-columns-pane')) {
+				const warn = this.containerEl.createDiv({
+					cls: 'gl-root',
+					text: 'Gridline widgets cannot be nested inside Multi-Column layouts.',
+				});
+				warn.style.fontSize = '12px';
+				warn.style.color = 'var(--gl-text-muted)';
+				warn.style.padding = '6px 8px';
+				return;
+			}
+
 			await this.plugin.nodeStore.load();
 
 			const refId = parseWidgetReferenceId(this.source);
@@ -197,6 +211,23 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 				);
 			};
 
+			const markdownRenderer = (markdown: string, targetEl: HTMLElement): (() => void) => {
+				const child = new Component();
+				child.load();
+				this.addChild(child);
+				void MarkdownRenderer.render(
+					this.plugin.app,
+					markdown,
+					targetEl,
+					this.ctx.sourcePath,
+					child,
+				);
+				return () => {
+					this.removeChild(child);
+					child.unload();
+				};
+			};
+
 			this.root = createRoot(hostEl);
 			const renderShell = () => {
 				this.root?.render(
@@ -207,6 +238,7 @@ export class GridlineEmbedChild extends MarkdownRenderChild {
 						calendarFetcher: this.plugin.calendarService,
 						globalExternalCalendars: this.plugin.settings.externalCalendars,
 						resolveSubscribedCalendars,
+						markdownRenderer,
 						onSyncExternalDeadlines: (source, events) => {
 							this.plugin.syncDeadlineEventsForSource(source, events);
 						},
